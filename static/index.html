@@ -239,6 +239,12 @@ let scan = null;         // last scan response
 let rows = [];           // {key, box?, productId, original, candidates, manual, qty?, group?}
 let removed = [];        // detected rows the buyer deleted (= false detections), for the log
 let keySeq = 0;
+let scanSeq = 0;         // bumps on every new photo; only the latest photo's answer is used
+let scanAbort = null;    // AbortController of the scan request in flight
+// Random id for this open page, sent with each scan so the server can skip photos this page
+// has already replaced. (Not crypto.randomUUID: that needs HTTPS, and phones use plain http here.)
+const CLIENT_ID = Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+let photoUrl = null;     // object URL of the photo on screen (revoked when replaced)
 
 // Format a price: whole numbers as-is, otherwise 2 decimals.
 const fmt = (n) => Number.isInteger(n) ? String(n) : n.toFixed(2);
@@ -262,8 +268,17 @@ async function loadCatalog() {
 // Hand-added rows are kept; previously detected rows are replaced.
 $("cam").addEventListener("change", async (e) => {
   const file = e.target.files[0];
+  e.target.value = "";   // let the same file be picked again
   if (!file) return;
-  $("photo").src = URL.createObjectURL(file);
+  // A newer photo makes any scan still in flight obsolete: cancel it, and ignore its answer
+  // if it arrives anyway — otherwise its boxes get added on top of the new photo.
+  const seq = ++scanSeq;
+  scanAbort?.abort();
+  scanAbort = new AbortController();
+  scan = null;
+  if (photoUrl) URL.revokeObjectURL(photoUrl);
+  photoUrl = URL.createObjectURL(file);
+  $("photo").src = photoUrl;
   $("stage").style.display = "block";
   $("busy").style.display = "block";
   $("note").style.display = "none";
@@ -272,15 +287,21 @@ $("cam").addEventListener("change", async (e) => {
   render();
   const fd = new FormData();
   fd.append("file", file);
+  fd.append("client_id", CLIENT_ID);
+  fd.append("seq", seq);
+  let result;
   try {
-    const res = await fetch("/api/scan", { method: "POST", body: fd });
+    const res = await fetch("/api/scan", { method: "POST", body: fd, signal: scanAbort.signal });
     if (!res.ok) throw new Error((await res.json()).detail || res.status);
-    scan = await res.json();
+    result = await res.json();
   } catch (err) {
+    if (seq !== scanSeq) return;          // cancelled by a newer photo: stay quiet
     $("busy").style.display = "none";
     showNote("ประมวลผลรูปไม่สำเร็จ: " + err.message);
     return;
   }
+  if (seq !== scanSeq) return;            // a newer photo was taken while this one was processing
+  scan = result;
   $("busy").style.display = "none";
   // Boxes are in the server's resized-image pixels; render() converts them to % so they
   // line up with the original photo (same aspect ratio).

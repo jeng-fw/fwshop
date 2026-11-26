@@ -30,6 +30,7 @@ import re
 import threading
 import time
 import uuid
+from collections import OrderedDict
 from contextlib import asynccontextmanager
 from datetime import datetime
 
@@ -38,6 +39,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
 from . import config
 from .catalog import CATEGORIES, Product, load_catalog, next_product_id, save_catalog
@@ -55,6 +57,17 @@ LOCAL_CLIENTS = {"127.0.0.1", "::1", "localhost"}
 state: dict = {}
 infer_lock = threading.Lock()  # torch models are not safe to share across concurrent requests
 file_lock = threading.Lock()   # pending queue + log file
+
+# Newest scan number seen per buyer page (client id -> seq). When a buyer takes a new photo
+# before the previous one is processed, the old one is skipped instead of hogging the models.
+CLIENT_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
+MAX_CLIENTS = 1000                      # forget the oldest pages beyond this many
+latest_scan: "OrderedDict[str, int]" = OrderedDict()
+latest_lock = threading.Lock()
+
+
+class Superseded(Exception):
+    """Raised when a newer photo from the same buyer page arrived while this one waited."""
 
 
 @asynccontextmanager
@@ -175,8 +188,47 @@ def decide(cands: list[dict]) -> str:
 
 # --- buyer endpoints --------------------------------------------------------------------------
 
+def _register_scan(client: str, seq: int):
+    """Remember `seq` as the newest scan of this page (never lowers it if requests arrive out of order)."""
+    with latest_lock:
+        if seq > latest_scan.get(client, -1):
+            latest_scan[client] = seq
+        latest_scan.move_to_end(client)
+        while len(latest_scan) > MAX_CLIENTS:
+            latest_scan.popitem(last=False)
+
+
+def _is_superseded(client: str | None, seq: int) -> bool:
+    """True if the same page has sent a newer photo since this one."""
+    if client is None:
+        return False
+    with latest_lock:
+        return latest_scan.get(client, seq) > seq
+
+
+def _run_models(im: Image.Image, client: str | None, seq: int):
+    """Detect + embed + match one photo. Runs in a worker thread (keeps the server responsive).
+
+    Waits for the models (one photo at a time); once it gets them, gives up if this photo
+    has been replaced in the meantime. Returns (dets, matches, detect_s, recognize_s).
+    """
+    with infer_lock:
+        if _is_superseded(client, seq):
+            raise Superseded
+        t0 = time.time()
+        dets = state["detector"].detect(im)
+        t1 = time.time()
+        crops = [_crop(im, d["box"]) for d in dets]
+        vecs = state["embedder"].embed(crops)
+        hidden = {pid for pid, p in state["catalog"].items() if p.hidden}
+        matches = state["gallery"].match(vecs, exclude=hidden)
+        t2 = time.time()
+    return dets, matches, t1 - t0, t2 - t1
+
+
 @app.post("/api/scan")
-async def scan(file: UploadFile = File(...)):
+async def scan(request: Request, file: UploadFile = File(...),
+               client_id: str = Form(""), seq: int = Form(0)):
     """Buyer page: photo of the picked items → list of detected items with guesses.
 
     Pipeline: save photo to data/scans/<scan_id>.jpg → detect boxes → crop + embed each box →
@@ -186,20 +238,23 @@ async def scan(file: UploadFile = File(...)):
     Each item: {box, score, product_id (None = ask the buyer), candidates (top 3 with
     similarity), price_safe_if_wrong}. Boxes judged "background" are left out (counted only).
     Prices with promotions are NOT computed here — the page calls /api/quote for that.
+
+    `client_id` + `seq` (optional, sent by the buyer page) let the server skip a photo that the
+    same page has already replaced with a newer one → 409 "superseded" (the page ignores it).
     """
+    client = client_id if CLIENT_RE.match(client_id) else None
+    if client:
+        _register_scan(client, seq)
     im = await _read_image(file)
     scan_id = uuid.uuid4().hex[:12]
-    im.save(config.SCANS_DIR / f"{scan_id}.jpg", quality=90)
+    im.save(config.SCANS_DIR / f"{scan_id}.jpg", quality=90)   # kept even if skipped: future training data
 
-    t0 = time.time()
-    with infer_lock:
-        dets = state["detector"].detect(im)
-        t1 = time.time()
-        crops = [_crop(im, d["box"]) for d in dets]
-        vecs = state["embedder"].embed(crops)
-        hidden = {pid for pid, p in state["catalog"].items() if p.hidden}
-        matches = state["gallery"].match(vecs, exclude=hidden)
-    t2 = time.time()
+    if await request.is_disconnected():        # buyer cancelled before we started
+        raise HTTPException(409, "superseded")
+    try:
+        dets, matches, detect_s, recognize_s = await run_in_threadpool(_run_models, im, client, seq)
+    except Superseded:
+        raise HTTPException(409, "superseded")
 
     catalog = state["catalog"]
     have_gallery = len(state["gallery"].labels) > 0
@@ -219,7 +274,7 @@ async def scan(file: UploadFile = File(...)):
 
     return {"scan_id": scan_id, "width": im.width, "height": im.height, "items": items,
             "rejected_background": rejected,
-            "timing": {"detect_s": round(t1 - t0, 2), "recognize_s": round(t2 - t1, 2)},
+            "timing": {"detect_s": round(detect_s, 2), "recognize_s": round(recognize_s, 2)},
             "gallery_size": len(state["gallery"].product_ids)}
 
 
@@ -366,6 +421,12 @@ def staff_check():
     return {"ok": True}
 
 
+def _detect_closeup(im: Image.Image):
+    """Detector call for a close-up of one product (allows a box that fills the frame)."""
+    with infer_lock:
+        return state["detector"].detect(im, max_area=0.95)
+
+
 @app.post("/api/staff/ref", dependencies=[Depends(staff)])
 async def staff_add_ref(product_id: str = Form(...), file: UploadFile = File(...)):
     """HR photographs ONE product; we crop it out automatically and keep it as a reference.
@@ -376,8 +437,7 @@ async def staff_add_ref(product_id: str = Form(...), file: UploadFile = File(...
     """
     _check_id(product_id)
     im = await _read_image(file)
-    with infer_lock:
-        dets = state["detector"].detect(im, max_area=0.95)  # close-ups: the product may fill the frame
+    dets = await run_in_threadpool(_detect_closeup, im)  # close-ups: the product may fill the frame
     if dets:
         # One product per photo: take the biggest box (smaller ones are labels/parts of it).
         box = max(dets, key=lambda d: (d["box"][2] - d["box"][0]) * (d["box"][3] - d["box"][1]))["box"]
@@ -385,7 +445,7 @@ async def staff_add_ref(product_id: str = Form(...), file: UploadFile = File(...
     else:
         box, crop = None, im  # detector found nothing: keep the whole photo
     name = f"hr_{time.strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}.jpg"
-    _add_reference(product_id, crop, name)
+    await run_in_threadpool(_add_reference, product_id, crop, name)
     return {"ok": True, "file": name, "box": box, "auto_cropped": box is not None}
 
 

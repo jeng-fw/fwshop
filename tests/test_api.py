@@ -295,3 +295,30 @@ def test_promo_overlap_warning(client):
     r = client.post("/api/staff/promos", headers=PIN,
                     json={"name": "B", "kind": "buy_get", "buy": 1, "get": 1, "categories": ["snack"]})
     assert r.json()["overlaps"] == ["A"]   # a01 is a snack, so both promos touch it
+
+
+# --- skipping photos the same page already replaced --------------------------------------------
+
+def test_scan_superseded_by_newer_photo(client):
+    """A photo older than the newest one from the same page is skipped (409); others run."""
+    main.latest_scan.clear()
+    photo = lambda: {"file": ("s.jpg", _jpeg(), "image/jpeg")}  # noqa: E731
+    cid = "page12345"
+    main._register_scan(cid, 5)                       # page already sent photo #5
+    r = client.post("/api/scan", files=photo(), data={"client_id": cid, "seq": 4})
+    assert r.status_code == 409 and r.json()["detail"] == "superseded"
+    assert client.post("/api/scan", files=photo(), data={"client_id": cid, "seq": 6}).status_code == 200
+    assert client.post("/api/scan", files=photo()).status_code == 200          # old clients: no id
+    assert client.post("/api/scan", files=photo(), data={"client_id": "x", "seq": 1}).status_code == 200  # bad id ignored
+
+
+def test_register_scan_never_lowers_and_is_bounded(monkeypatch):
+    """Out-of-order arrivals keep the highest seq; the table forgets the oldest pages."""
+    main.latest_scan.clear()
+    main._register_scan("pageAAAAA", 3)
+    main._register_scan("pageAAAAA", 2)
+    assert main.latest_scan["pageAAAAA"] == 3 and main._is_superseded("pageAAAAA", 2)
+    monkeypatch.setattr(main, "MAX_CLIENTS", 2)
+    main._register_scan("pageBBBBB", 1)
+    main._register_scan("pageCCCCC", 1)
+    assert list(main.latest_scan) == ["pageBBBBB", "pageCCCCC"]
