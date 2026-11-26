@@ -1,0 +1,658 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FWSHOP คิดเงิน</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+  /* Theme tokens. --edge = the darker border used on cards, inputs and thumbnails. */
+  :root {
+    --bg: #f6f7f9; --card: #fff; --ink: #1b1f24; --muted: #6b7280; --line: #e5e7eb; --edge: #c4cad3;
+    --accent: #e4002b; --accent-ink: #fff; --ok: #0f9d58; --warn: #f59e0b; --warn-bg: #fff7e6;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font-family: "IBM Plex Sans Thai", system-ui, sans-serif; font-size: 16px; }
+  /* Page chrome: sticky header; main column leaves bottom room for the fixed footer. */
+  header { padding: 14px 16px; background: var(--card); border-bottom: 1px solid var(--line);
+           display: flex; justify-content: space-between; align-items: center; position: sticky; top: 0; z-index: 5; }
+  header h1 { font-size: 18px; margin: 0; }
+  header small { color: var(--muted); }
+  main { max-width: 640px; margin: 0 auto; padding: 16px 16px 140px; }
+  /* Scan view: camera button, photo stage, detection boxes drawn over the photo. */
+  .shoot { display: block; width: 100%; padding: 18px; border: 0; border-radius: 14px;
+           background: var(--accent); color: var(--accent-ink); font: inherit; font-size: 18px; font-weight: 700; cursor: pointer; }
+  .hint { color: var(--muted); font-size: 14px; text-align: center; margin: 8px 0 16px; }
+  .stage { position: relative; border-radius: 12px; overflow: hidden; background: #000; margin-bottom: 16px; display: none; }
+  .stage img { display: block; width: 100%; }
+  .box { position: absolute; border: 3px solid var(--ok); border-radius: 6px;
+         box-shadow: 0 0 0 1.5px #fff, inset 0 0 0 1px rgba(255,255,255,.6); }  /* white halo: visible on any photo */
+  .box.unsure { border-color: var(--warn); }
+  .box span { position: absolute; top: -2px; left: -2px; background: var(--ok); color: #fff;
+              font-size: 13px; font-weight: 700; padding: 0 6px; border-radius: 4px 0 4px 0; }
+  .box.unsure span { background: var(--warn); }
+  .busy { text-align: center; padding: 24px; color: var(--muted); display: none; }
+  /* Basket rows: [badge | thumbnail | group + product dropdowns | price column]. Orange = unsure. */
+  .list { display: flex; flex-direction: column; gap: 10px; }
+  .row { background: var(--card); border: 1.5px solid var(--edge); border-radius: 12px; padding: 10px;
+         box-shadow: 0 1px 2px rgba(0,0,0,.06);
+         display: grid; grid-template-columns: 38px 56px 1fr auto; gap: 10px; align-items: center; }
+  .row.unsure { background: var(--warn-bg); border: 2px solid var(--warn); }
+  /* Badge: camera + box number = found in the photo (green sure / orange unsure); hand = added by hand */
+  .num { width: 36px; min-height: 40px; border-radius: 10px; background: var(--ok); color: #fff;
+         display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+         font-size: 13px; font-weight: 700; line-height: 1; padding: 4px 0; }
+  .num svg { width: 16px; height: 16px; }
+  .row.unsure .num { background: var(--warn); }
+  .row.manual .num { background: #5b6b82; }
+  .thumb { width: 56px; height: 56px; border-radius: 8px; object-fit: contain; background: #fafafa; border: 1px solid var(--edge); }
+  .name select { width: 100%; font: inherit; font-size: 15px; padding: 6px; border-radius: 8px; border: 1.5px solid var(--edge); background: #fff; }
+  .name select.cat { font-size: 13px; padding: 4px 6px; color: var(--muted); margin-bottom: 4px; }
+  .sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .price { font-weight: 700; text-align: right; white-space: nowrap; }
+  .del { border: 0; background: none; color: var(--muted); font-size: 13px; cursor: pointer; padding: 2px 0 0; }
+  /* Promotion badge, struck-through original price, savings text. */
+  .promo { display: inline-block; margin-top: 3px; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 700;
+           background: #fdecef; color: var(--accent); }
+  .was { color: var(--muted); font-size: 12px; text-decoration: line-through; text-align: right; }
+  .save { color: var(--accent); font-size: 13px; font-weight: 600; }
+  .pick-promo { color: var(--accent); font-weight: 700; margin: -8px 0 14px; }
+  /* Fixed width + always-present lines so changing the quantity never shifts the layout */
+  .side { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; min-width: 92px; }
+  .side .price, .side .each, .qty span { font-variant-numeric: tabular-nums; }
+  .each { color: var(--muted); font-size: 12px; text-align: right; }
+  /* Quantity stepper (only on hand-added rows). */
+  .qty { display: flex; align-items: center; border: 1.5px solid var(--edge); border-radius: 8px; overflow: hidden; }
+  .qty button { border: 0; background: var(--bg); width: 28px; height: 28px; font: inherit; font-size: 16px; font-weight: 700; cursor: pointer; color: var(--ink); }
+  .qty button:disabled { color: #c0c4cc; cursor: default; }
+  .qty span { min-width: 26px; text-align: center; font-weight: 700; }
+  /* Manual add: search box + results dropdown. */
+  .add { margin-top: 14px; display: flex; gap: 8px; }
+  .add input { flex: 1; font: inherit; padding: 10px; border-radius: 10px; border: 1px solid var(--line); }
+  .results { background: var(--card); border: 1px solid var(--line); border-radius: 10px; margin-top: 6px; max-height: 260px; overflow: auto; display: none; }
+  .results button { display: flex; justify-content: space-between; width: 100%; border: 0; background: none;
+                    font: inherit; padding: 10px 12px; text-align: left; cursor: pointer; border-bottom: 1px solid var(--line); }
+  .results button:hover { background: var(--bg); }
+  /* Fixed footer: running total + confirm button. */
+  footer { position: fixed; left: 0; right: 0; bottom: 0; background: var(--card); border-top: 1px solid var(--line);
+           padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); }
+  footer .inner { max-width: 640px; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .total { font-size: 28px; font-weight: 700; }
+  .total small { font-size: 14px; color: var(--muted); font-weight: 400; display: block; }
+  .confirm { border: 0; border-radius: 12px; padding: 14px 20px; background: var(--ink); color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+  .confirm:disabled { opacity: .4; cursor: default; }
+  /* Orange notice above the photo; "done" screen after confirming. */
+  .note { background: var(--warn-bg); border: 1px solid var(--warn); border-radius: 10px; padding: 10px 12px; font-size: 14px; margin-bottom: 12px; display: none; }
+  .done { text-align: center; padding: 30px 10px; display: none; }
+  /* View tabs (#scan / #prices); badge = pieces in the basket. */
+  .tabs { display: flex; background: var(--card); border-bottom: 1px solid var(--line); }
+  .tabs a { flex: 1; text-align: center; text-decoration: none; padding: 10px 4px; color: var(--muted); font-weight: 600;
+            border-bottom: 3px solid transparent; }
+  .tabs a.on { color: var(--ink); border-color: var(--accent); }
+  .tabs .badge { display: inline-block; min-width: 20px; padding: 0 6px; border-radius: 10px; background: var(--accent);
+                 color: #fff; font-size: 12px; margin-left: 4px; }
+  /* Price-list view: search, category chips, sort select, product list. */
+  .pfilters { display: flex; flex-direction: column; gap: 10px; margin-bottom: 12px; }
+  .pfilters input, .pfilters select { width: 100%; font: inherit; padding: 10px; border-radius: 10px; border: 1px solid var(--line); background: #fff; }
+  .chips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+  .chips::-webkit-scrollbar { display: none; }
+  .chips button { flex: none; border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 999px;
+                  padding: 6px 12px; font: inherit; font-size: 14px; cursor: pointer; white-space: nowrap; }
+  .chips button.on { background: var(--ink); border-color: var(--ink); color: #fff; }
+  .chips button span { color: var(--muted); margin-left: 4px; }
+  .chips button.on span { color: #c9cdd3; }
+  .plist { display: flex; flex-direction: column; gap: 8px; }
+  .pitem { display: grid; grid-template-columns: 56px 1fr auto; gap: 10px; align-items: center; width: 100%; text-align: left;
+           background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; font: inherit; color: inherit; cursor: pointer; }
+  .pitem:hover { border-color: var(--muted); }
+  .pitem .price { font-size: 18px; }
+  .pempty { text-align: center; color: var(--muted); padding: 24px 8px; }
+  /* Short message after adding from the price list. */
+  .toast { position: fixed; left: 50%; bottom: 110px; transform: translateX(-50%); background: var(--ink); color: #fff;
+           padding: 10px 16px; border-radius: 999px; font-size: 14px; z-index: 30; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  .toast.show { opacity: 1; }
+  .done .big { font-size: 40px; font-weight: 700; margin: 8px 0; }
+  /* Confirm popup for hand-picked products (photo, name, price, promo). */
+  .modal { position: fixed; inset: 0; z-index: 20; background: rgba(0,0,0,.5); display: none;
+           align-items: center; justify-content: center; padding: 16px; }
+  .modal.open { display: flex; }
+  .sheet { background: var(--card); border-radius: 16px; width: 100%; max-width: 360px; padding: 18px; text-align: center; }
+  .sheet .q { color: var(--muted); font-size: 14px; margin-bottom: 10px; }
+  .sheet img { width: 100%; max-height: 260px; object-fit: contain; background: #fafafa; border-radius: 12px; border: 1px solid var(--line); }
+  .sheet .noimg { height: 140px; display: grid; place-items: center; color: var(--muted); background: #fafafa; border-radius: 12px; }
+  .sheet .pname { font-size: 18px; font-weight: 700; margin: 12px 0 2px; }
+  .sheet .pprice { font-size: 26px; font-weight: 700; color: var(--accent); margin-bottom: 14px; }
+  .sheet .acts { display: flex; gap: 8px; }
+  .sheet .acts button { flex: 1; border-radius: 12px; padding: 14px; font: inherit; font-weight: 700; cursor: pointer; }
+  .sheet .yes { border: 0; background: var(--ink); color: #fff; }
+  .sheet .no { border: 1px solid var(--line); background: #fff; color: var(--ink); }
+</style>
+</head>
+<body>
+<!-- Header: page title + catalog status (filled by loadCatalog) -->
+<header>
+  <h1>FWSHOP คิดเงิน</h1>
+  <small id="status">กำลังโหลด…</small>
+</header>
+<!-- Tabs: hash routes #scan and #prices (see showView) -->
+<nav class="tabs" id="tabs">
+  <a href="#scan" data-view="scan" class="on">📷 ถ่ายรูปคิดราคา<span class="badge" id="itemCount" hidden>0</span></a>
+  <a href="#prices" data-view="prices">📋 รายการสินค้า</a>
+</nav>
+<main>
+ <!-- View #scan: take a photo → detected items become editable basket rows -->
+ <section id="v-scan">
+  <label class="shoot" for="cam">📷 ถ่ายรูปของที่หยิบมา</label>
+  <input id="cam" type="file" accept="image/*" capture="environment" hidden>
+  <p class="hint">วางของเรียงกัน หันฉลากขึ้น ไม่ซ้อนกัน แล้วถ่ายจากด้านบน</p>
+
+  <!-- Scan progress, notices, the photo with boxes, and the basket (#list, drawn by render) -->
+  <div class="busy" id="busy">กำลังดูว่ามีอะไรบ้าง…</div>
+  <div class="note" id="note"></div>
+  <div class="stage" id="stage"><img id="photo" alt="รูปที่ถ่าย"></div>
+  <div class="list" id="list"></div>
+
+  <!-- Add a product by typing its name -->
+  <div class="add">
+    <input id="search" placeholder="➕ เพิ่มสินค้าเอง (พิมพ์ชื่อ)" autocomplete="off">
+  </div>
+  <div class="results" id="results"></div>
+ </section>
+
+ <!-- View #prices: browsable price list; tapping a product adds it to the basket -->
+ <section id="v-prices" hidden>
+  <div class="pfilters">
+    <input id="pq" type="search" placeholder="🔍 ค้นหาชื่อสินค้า" autocomplete="off">
+    <div class="chips" id="pcat" role="group" aria-label="กรองตามหมวด"></div>
+    <select id="psort" aria-label="เรียงลำดับ">
+      <option value="default">เรียง: ตามหมวด</option>
+      <option value="name">เรียง: ชื่อ ก–ฮ / A–Z</option>
+      <option value="price_asc">เรียง: ราคาต่ำ → สูง</option>
+      <option value="price_desc">เรียง: ราคาสูง → ต่ำ</option>
+    </select>
+  </div>
+  <p class="hint" style="text-align:left;margin:0 0 10px">แตะสินค้าเพื่อเพิ่มลงรายการคิดเงิน</p>
+  <div class="plist" id="plist"></div>
+ </section>
+
+  <!-- Shown after "ยืนยันยอด": the final amount to pay -->
+  <div class="done" id="done">
+    <div>ยอดที่ต้องจ่าย</div>
+    <div class="big" id="doneTotal"></div>
+    <div class="sub">ขอบคุณครับ 🙏 ข้อมูลที่แก้ไขจะช่วยให้ระบบแม่นขึ้นครั้งหน้า</div>
+    <p><button class="confirm" onclick="location.reload()">เริ่มใหม่</button></p>
+  </div>
+</main>
+<!-- Confirm popup used by confirmPick() -->
+<div class="modal" id="pick" role="dialog" aria-modal="true" aria-labelledby="pickName">
+  <div class="sheet">
+    <div class="q">ใช่สินค้านี้ไหม?</div>
+    <img id="pickImg" alt="">
+    <div class="noimg" id="pickNoImg">ไม่มีรูป</div>
+    <div class="pname" id="pickName"></div>
+    <div class="pprice" id="pickPrice"></div>
+    <div class="pick-promo" id="pickPromo" hidden></div>
+    <div class="acts">
+      <button class="no" id="pickNo">ไม่ใช่ เลือกใหม่</button>
+      <button class="yes" id="pickYes">ใช่ ยืนยัน</button>
+    </div>
+  </div>
+</div>
+<!-- Toast used by toast() -->
+<div class="toast" id="toast" role="status"></div>
+<!-- Always-visible total, piece count / savings, and the confirm button -->
+<footer>
+  <div class="inner">
+    <div class="total"><small id="count">0 ชิ้น</small><span id="total">0</span> ฿</div>
+    <button class="confirm" id="confirm" disabled>ยืนยันยอด</button>
+  </div>
+</footer>
+
+<script>
+/*
+ * FWSHOP buyer page — a price-lookup aid for the office snack cabinet (payment happens separately).
+ *
+ * Views (hash routes, see showView):
+ *   #scan    photo → /api/scan finds items → buyer fixes/confirms the list → total to pay
+ *   #prices  browse/search the whole price list; tap a product to add it to the list
+ *
+ * Main state:
+ *   catalog   id → product from /api/catalog (hidden products excluded), incl. today's `offer`
+ *   rows      the basket: one row per detected box, or per hand-added product (with qty)
+ *   scan      last /api/scan response (photo size, scan id, detections)
+ *   removed   detected rows the buyer deleted — logged as false detections
+ *   quote     last /api/quote answer (prices after promotions); quoteSig = basket it was for
+ *
+ * API used:
+ *   GET  /api/catalog        products + current promotions
+ *   POST /api/scan           photo → boxes with candidate products
+ *   POST /api/quote          basket → per-row prices with promotions
+ *   POST /api/feedback       buyer corrections → admin review queue (never used directly)
+ *   POST /api/log            guessed vs final + amount shown, for accuracy reports
+ *   GET  /api/refimg/<id>    product thumbnail
+ */
+const $ = (id) => document.getElementById(id);
+let catalog = {};        // id -> product
+let scan = null;         // last scan response
+let rows = [];           // {key, box?, productId, original, candidates, manual, qty?, group?}
+let removed = [];        // detected rows the buyer deleted (= false detections), for the log
+let keySeq = 0;
+
+// Format a price: whole numbers as-is, otherwise 2 decimals.
+const fmt = (n) => Number.isInteger(n) ? String(n) : n.toFixed(2);
+// HTML-escape text before it goes into innerHTML.
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+// Fetch products (with offers) into `catalog` and show a status line in the header.
+async function loadCatalog() {
+  try {
+    const res = await fetch("/api/catalog");
+    const list = await res.json();
+    catalog = Object.fromEntries(list.map((p) => [p.id, p]));
+    const withRefs = list.filter((p) => p.has_refs).length;
+    $("status").textContent = `${list.length} สินค้า · มีรูปอ้างอิง ${withRefs}`;
+  } catch {
+    $("status").textContent = "เชื่อมต่อเซิร์ฟเวอร์ไม่ได้";
+  }
+}
+
+// Buyer took/chose a photo: preview it, send it to /api/scan, turn each detection into a basket row.
+// Hand-added rows are kept; previously detected rows are replaced.
+$("cam").addEventListener("change", async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  $("photo").src = URL.createObjectURL(file);
+  $("stage").style.display = "block";
+  $("busy").style.display = "block";
+  $("note").style.display = "none";
+  rows = rows.filter((r) => r.manual);   // keep manually added items, replace detected ones
+  removed = [];
+  render();
+  const fd = new FormData();
+  fd.append("file", file);
+  try {
+    const res = await fetch("/api/scan", { method: "POST", body: fd });
+    if (!res.ok) throw new Error((await res.json()).detail || res.status);
+    scan = await res.json();
+  } catch (err) {
+    $("busy").style.display = "none";
+    showNote("ประมวลผลรูปไม่สำเร็จ: " + err.message);
+    return;
+  }
+  $("busy").style.display = "none";
+  // Boxes are in the server's resized-image pixels; render() converts them to % so they
+  // line up with the original photo (same aspect ratio).
+  for (const it of scan.items) {
+    rows.push({ key: ++keySeq, box: it.box, productId: it.product_id, original: it.product_id,
+                candidates: it.candidates, manual: false });
+  }
+  const unsure = scan.items.filter((i) => !i.product_id).length;
+  if (scan.items.length === 0) showNote("ไม่เจอสินค้าในรูป ลองถ่ายใหม่ให้ใกล้ขึ้น หรือเพิ่มเองด้านล่าง");
+  else if (unsure) showNote(`มี ${unsure} ชิ้นที่ระบบไม่แน่ใจ (สีส้ม) กรุณาเลือกให้ถูกนะครับ`);
+  else if (scan.gallery_size === 0) showNote("ยังไม่มีรูปอ้างอิงสินค้าในระบบ ต้องเลือกเองทุกชิ้น");
+  render();
+});
+
+// Show the orange notice above the photo.
+function showNote(msg) { $("note").textContent = msg; $("note").style.display = "block"; }
+
+// Two dropdowns per item: a group (system's suggestions or a category), then the products in it.
+// Keeps each list short instead of scrolling through every product.
+const GROUPS = { suggest: "⭐ ระบบคิดว่าเป็น", snack: "ขนม/อาหาร", drink: "เครื่องดื่ม", supplement: "Supplements" };
+
+// Which group the row's first dropdown shows: the buyer's choice, else suggestions when unsure,
+// else the chosen product's category.
+function groupOf(row) {
+  if (row.group) return row.group;                       // buyer picked a group for this row
+  if (!row.productId && row.candidates?.length) return "suggest";
+  return catalog[row.productId]?.category || (row.candidates?.length ? "suggest" : "snack");
+}
+// Products listed in the second dropdown for a group.
+function groupItems(row, group) {
+  if (group === "suggest") return (row.candidates || []).map((c) => catalog[c.id]).filter(Boolean);
+  return Object.values(catalog).filter((p) => p.category === group);
+}
+// <option>s for the group dropdown ("suggest" only when the scan gave candidates).
+function groupOptions(row) {
+  const g = groupOf(row);
+  return Object.entries(GROUPS)
+    .filter(([k]) => k !== "suggest" || row.candidates?.length)
+    .map(([k, label]) => `<option value="${k}" ${k === g ? "selected" : ""}>${label}</option>`).join("");
+}
+// <option>s for the product dropdown; adds a placeholder when the current product isn't in this group.
+function productOptions(row) {
+  const items = groupItems(row, groupOf(row));
+  const has = items.some((p) => p.id === row.productId);
+  const placeholder = has ? "" :
+    `<option value="" selected>${row.productId ? "— เลือกสินค้าในหมวดนี้ —" : "— ไม่แน่ใจ เลือกสินค้า —"}</option>`;
+  return placeholder + items.map((p) =>
+    `<option value="${esc(p.id)}" ${p.id === row.productId ? "selected" : ""}>${esc(p.name)} · ${fmt(p.price)}฿</option>`).join("");
+}
+
+// Row badge icons: camera = found in the photo, hand = added by hand.
+const ICON_CAMERA = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>`;
+const ICON_HAND = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11V5.5a1.5 1.5 0 0 1 3 0V11m0-2.5a1.5 1.5 0 0 1 3 0V11m0-1.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-.5a6 6 0 0 1-4.8-2.4L4.3 15a1.5 1.5 0 0 1 2.3-1.9L9 15.5"/></svg>`;
+
+// Add a product by hand; picking the same product again just bumps its quantity.
+function addManual(id) {
+  const same = rows.find((r) => r.manual && r.productId === id);
+  if (same) same.qty = Math.min(99, (same.qty || 1) + 1);
+  else rows.push({ key: ++keySeq, productId: id, original: id, candidates: [], manual: true, qty: 1 });
+  render();
+}
+
+// ---------- promotions ----------
+// Prices with promotions come from the server (/api/quote) so there is one source of truth.
+// Until the answer arrives, rows show full prices.
+let quote = null, quoteSig = "", quoteTimer = null;
+// "ลด 2฿ (-25%)" — savings are always shown in both baht and percent.
+const savingText = (saved, percent) => `ลด ${fmt(saved)}฿ (-${percent}%)`;
+// Badge texts for a product's current offer, e.g. ["🏷 ลด 2฿ (-25%)", "🏷 ซื้อ 1 แถม 1"].
+function offerTags(p) {   // price-list / popup badges for a product
+  const o = p?.offer;
+  if (!o) return [];
+  const tags = o.discount ? [`🏷 ${savingText(o.discount.saved, o.discount.percent)}`] : [];
+  return tags.concat(o.deals.map((d) => `🏷 ${d.label}`));
+}
+// The basket as sent to /api/quote: rows with a product chosen; photo rows always count as 1 piece.
+function basketItems() {
+  return rows.filter((r) => catalog[r.productId])
+    .map((r) => ({ key: r.key, id: r.productId, qty: r.manual ? (r.qty || 1) : 1 }));
+}
+// Ask the server for promotion prices (debounced 120 ms), store the answer and re-render —
+// unless the basket changed while waiting (then a newer request is already scheduled).
+function requestQuote(sig) {
+  clearTimeout(quoteTimer);
+  quoteTimer = setTimeout(async () => {
+    try {
+      const res = await fetch("/api/quote", { method: "POST", headers: { "Content-Type": "application/json" },
+                                              body: JSON.stringify({ items: basketItems() }) });
+      if (!res.ok) return;
+      const q = await res.json();
+      if (sig !== JSON.stringify(basketItems())) return;   // basket changed meanwhile; a newer request is coming
+      quote = q; quoteSig = sig;
+      render();
+    } catch {}
+  }, 120);
+}
+
+/**
+ * Redraw everything from `rows`: boxes over the photo, the basket rows, the footer total/count and
+ * the tab badge. Uses the promo quote if it matches the current basket; otherwise shows full prices
+ * and requests a new quote (its arrival triggers another render).
+ */
+function render() {
+  // boxes on the photo
+  document.querySelectorAll(".box").forEach((b) => b.remove());
+  const detected = rows.filter((r) => r.box);
+  if (scan) {
+    detected.forEach((r, i) => {
+      const [x0, y0, x1, y1] = r.box;
+      const el = document.createElement("div");
+      el.className = "box" + (r.productId ? "" : " unsure");
+      Object.assign(el.style, {
+        left: (x0 / scan.width * 100) + "%", top: (y0 / scan.height * 100) + "%",
+        width: ((x1 - x0) / scan.width * 100) + "%", height: ((y1 - y0) / scan.height * 100) + "%",
+      });
+      el.innerHTML = `<span>${i + 1}</span>`;
+      $("stage").appendChild(el);
+    });
+  }
+  // item list
+  const sig = JSON.stringify(basketItems());
+  const fresh = quote && quoteSig === sig;
+  if (!fresh) requestQuote(sig);
+  let n = 0;
+  $("list").innerHTML = rows.map((r) => {
+    const badge = r.box
+      ? `<div class="num" title="เจอในรูป กรอบที่ ${n + 1}">${ICON_CAMERA}<span>${++n}</span></div>`
+      : `<div class="num" title="เพิ่มเอง">${ICON_HAND}</div>`;
+    // Quantity only for hand-added items; each photo box is exactly one piece.
+    const qty = r.manual ? (r.qty || 1) : 1;
+    const p = catalog[r.productId];
+    const cls = "row" + (r.productId ? "" : " unsure") + (r.manual ? " manual" : "");
+    const thumb = p?.has_refs ? `<img class="thumb" src="/api/refimg/${esc(p.id)}" alt="">` : `<div class="thumb"></div>`;
+    const sim = r.candidates?.find((c) => c.id === r.productId)?.similarity;
+    const sub = r.manual ? "เพิ่มเอง" : (r.productId !== r.original ? "แก้ไขแล้ว" : (sim != null ? `มั่นใจ ${Math.round(sim * 100)}%` : ""));
+    const ln = fresh ? quote.lines.find((l) => l.key === r.key && l.id === r.productId) : null;
+    const lineTotal = ln ? ln.total : (p ? p.price * qty : 0);
+    const promoTag = ln?.promos.length
+      ? `<div class="promo">🏷 ${ln.promos.map((x) => esc(x.label)).join(" · ")}${ln.discount > 0 ? ` · ${savingText(ln.discount, ln.percent)}` : ""}</div>` : "";
+    return `<div class="${cls}">
+      ${badge}${thumb}
+      <div class="name">
+        <select class="cat" data-key="${r.key}" data-role="group" aria-label="หมวด">${groupOptions(r)}</select>
+        <select data-key="${r.key}" data-role="product" aria-label="สินค้า">${productOptions(r)}</select>
+        <div class="sub">${sub}</div>${promoTag}</div>
+      <div class="side">
+        <div class="price">${p ? fmt(lineTotal) + " ฿" : "–"}</div>
+        ${ln && ln.discount > 0 ? `<div class="was">${fmt(ln.base_total)} ฿</div>` : ""}
+        <div class="each">ชิ้นละ ${p ? fmt(p.price) + " ฿" : "–"}</div>
+        ${r.manual ? `<div class="qty" role="group" aria-label="จำนวน">
+          <button data-qty="-1" data-key="${r.key}" aria-label="ลดจำนวน" ${qty <= 1 ? "disabled" : ""}>−</button>
+          <span>${qty}</span>
+          <button data-qty="1" data-key="${r.key}" aria-label="เพิ่มจำนวน" ${qty >= 99 ? "disabled" : ""}>+</button>
+        </div>` : ""}
+        <button class="del" data-del="${r.key}">ลบ</button>
+      </div>
+    </div>`;
+  }).join("");
+
+  const valid = rows.filter((r) => catalog[r.productId]);
+  const full = valid.reduce((s, r) => s + catalog[r.productId].price * (r.qty || 1), 0);
+  const total = fresh ? quote.total : full;
+  const saved = fresh ? quote.discount : 0;
+  const pieces = valid.reduce((s, r) => s + (r.qty || 1), 0);
+  $("total").textContent = fmt(total);
+  $("count").innerHTML = `${pieces} ชิ้น` + (valid.length < rows.length ? ` · ยังไม่ได้เลือก ${rows.length - valid.length}` : "") +
+    (saved > 0 ? ` · <span class="save">ประหยัด ${fmt(saved)}฿</span>` : "");
+  $("confirm").disabled = rows.length === 0 || valid.length < rows.length;
+  $("itemCount").textContent = rows.reduce((s, r) => s + (r.qty || 1), 0);
+  $("itemCount").hidden = rows.length === 0;
+}
+
+// Ask the buyer to double-check a product they picked by hand (name, price, photo).
+// Resolves true on confirm, false on "no" / tapping outside / Esc.
+let pickResolve = null;
+function confirmPick(id) {
+  const p = catalog[id];
+  if (!p) return Promise.resolve(false);
+  $("pickName").textContent = p.name;
+  const d = p.offer?.discount;
+  $("pickPrice").innerHTML = d ? `<s style="color:var(--muted);font-size:18px">${fmt(p.price)}</s> ${fmt(d.price)} ฿` : fmt(p.price) + " ฿";
+  const tags = offerTags(p);
+  $("pickPromo").hidden = !tags.length;
+  $("pickPromo").textContent = tags.join("  ");
+  $("pickImg").style.display = p.has_refs ? "block" : "none";
+  $("pickNoImg").style.display = p.has_refs ? "none" : "grid";
+  if (p.has_refs) $("pickImg").src = `/api/refimg/${encodeURIComponent(p.id)}`;
+  $("pick").classList.add("open");
+  $("pickYes").focus();
+  return new Promise((res) => { pickResolve = res; });
+}
+// Close the popup and resolve the pending confirmPick() promise.
+function closePick(ok) {
+  $("pick").classList.remove("open");
+  if (pickResolve) { pickResolve(ok); pickResolve = null; }
+}
+// Popup: yes / no buttons, tap on the backdrop, Esc key; fall back to "no image" if the photo fails.
+$("pickYes").onclick = () => closePick(true);
+$("pickNo").onclick = () => closePick(false);
+$("pick").addEventListener("click", (e) => { if (e.target === $("pick")) closePick(false); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && pickResolve) closePick(false); });
+$("pickImg").onerror = () => { $("pickImg").style.display = "none"; $("pickNoImg").style.display = "grid"; };
+
+// Dropdown change in a basket row: group (only narrows the list) or product (confirmed via popup).
+$("list").addEventListener("change", async (e) => {
+  const key = Number(e.target.dataset.key);
+  const r = rows.find((x) => x.key === key);
+  if (!r) return;
+  if (e.target.dataset.role === "group") {   // only narrows the product list; the item stays as is
+    r.group = e.target.value;
+    render();
+    return;
+  }
+  const id = e.target.value || null;
+  if (id && await confirmPick(id)) r.productId = id;
+  render();   // on "no", this puts the dropdown back to what it was
+});
+// Basket row buttons: quantity −/+ and delete (deleted photo rows are remembered as false detections).
+$("list").addEventListener("click", (e) => {
+  const qb = e.target.closest("[data-qty]");
+  if (qb) {
+    const r = rows.find((x) => x.key === Number(qb.dataset.key));
+    if (r) { r.qty = Math.max(1, Math.min(99, (r.qty || 1) + Number(qb.dataset.qty))); render(); }
+    return;
+  }
+  const key = Number(e.target.dataset.del);
+  if (key) {
+    const r = rows.find((x) => x.key === key);
+    if (r?.box) removed.push(r);
+    rows = rows.filter((x) => x.key !== key); render();
+  }
+});
+
+// Manual-add search box: show up to 12 products whose name matches.
+$("search").addEventListener("input", () => {
+  const q = $("search").value.trim().toLowerCase();
+  if (!q) { $("results").style.display = "none"; return; }
+  const hits = Object.values(catalog).filter((p) => p.name.toLowerCase().includes(q)).slice(0, 12);
+  $("results").innerHTML = hits.length
+    ? hits.map((p) => `<button data-add="${esc(p.id)}"><span>${esc(p.name)}</span><b>${fmt(p.price)}฿</b></button>`).join("")
+    : `<div style="padding:10px;color:var(--muted)">ไม่เจอ</div>`;
+  $("results").style.display = "block";
+});
+// Tap a search result → confirm popup → add to the basket (cancel goes back to the results).
+$("results").addEventListener("click", (e) => {
+  const id = e.target.closest("button")?.dataset.add;
+  if (!id) return;
+  $("results").style.display = "none";
+  confirmPick(id).then((ok) => {
+    if (!ok) { $("results").style.display = "block"; return; }   // back to the search results
+    addManual(id);
+    $("search").value = "";
+  });
+});
+
+// ---------- views: #scan (photo → total) and #prices (browse the price list) ----------
+// Hash URLs so the phone's back button moves between them.
+// Show the view named in the URL hash and highlight its tab.
+function showView() {
+  const view = location.hash === "#prices" ? "prices" : "scan";
+  $("v-scan").hidden = view !== "scan";
+  $("v-prices").hidden = view !== "prices";
+  document.querySelectorAll("#tabs a").forEach((a) => a.classList.toggle("on", a.dataset.view === view));
+  if (view === "prices") renderPrices();
+}
+window.addEventListener("hashchange", showView);
+
+// Category labels (same as the staff page).
+const CATS = { snack: "ขนม/อาหาร", drink: "เครื่องดื่ม", supplement: "Supplements" };
+// Remembered per-device settings; localStorage may be unavailable, so always fall back to defaults.
+function pref(key, def) { try { return localStorage.getItem("fw_" + key) ?? def; } catch { return def; } }
+function setPref(key, v) { try { localStorage.setItem("fw_" + key, v); } catch {} }
+// Restore the price list's last category chip ("promo" is a valid pseudo-category) and sort.
+let priceCat = pref("price_cat", "");
+if (priceCat && !CATS[priceCat] && priceCat !== "promo") priceCat = "";
+$("psort").value = [...$("psort").options].some((o) => o.value === pref("price_sort", "")) ? pref("price_sort", "") : "default";
+
+const catOrder = Object.keys(CATS);
+const nowPrice = (p) => p.offer?.discount?.price ?? p.price;   // price after today's discount
+// Sort options for the price list; price sorts use the discounted price.
+const PRICE_SORTS = {
+  default: (a, b) => catOrder.indexOf(a.category) - catOrder.indexOf(b.category) || a.id.localeCompare(b.id),
+  name: (a, b) => a.name.localeCompare(b.name, "th"),
+  price_asc: (a, b) => nowPrice(a) - nowPrice(b) || a.name.localeCompare(b.name, "th"),
+  price_desc: (a, b) => nowPrice(b) - nowPrice(a) || a.name.localeCompare(b.name, "th"),
+};
+
+/**
+ * Draw the #prices view: category chips (counts follow the search; "🏷 มีโปร" appears only while a
+ * promotion is running) and the filtered, sorted product list with promo prices/badges.
+ */
+function renderPrices() {
+  const q = $("pq").value.trim().toLowerCase();
+  const all = Object.values(catalog);
+  const found = all.filter((p) => !q || p.name.toLowerCase().includes(q));
+  const inCat = (p, c) => !c || (c === "promo" ? !!p.offer : p.category === c);
+  const n = (c) => found.filter((p) => inCat(p, c)).length;
+  const chips = [["", "ทั้งหมด"], ...(all.some((p) => p.offer) ? [["promo", "🏷 มีโปร"]] : []), ...Object.entries(CATS)];
+  $("pcat").innerHTML = chips.map(([c, label]) =>
+    `<button data-cat="${c}" class="${c === priceCat ? "on" : ""}" aria-pressed="${c === priceCat}">${label}<span>${n(c)}</span></button>`).join("");
+  const list = found.filter((p) => inCat(p, priceCat)).sort(PRICE_SORTS[$("psort").value]);
+  $("plist").innerHTML = list.length ? list.map((p) => `<button class="pitem" data-id="${esc(p.id)}">
+      ${p.has_refs ? `<img class="thumb" src="/api/refimg/${esc(p.id)}" alt="" loading="lazy">` : `<div class="thumb"></div>`}
+      <div><div>${esc(p.name)}</div><div class="sub">${CATS[p.category] || esc(p.category)}</div>
+        ${offerTags(p).map((t) => `<div class="promo">${esc(t)}</div>`).join(" ")}</div>
+      <div class="side">${p.offer?.discount
+        ? `<div class="price">${fmt(p.offer.discount.price)} ฿</div><div class="was">${fmt(p.price)} ฿</div>`
+        : `<div class="price">${fmt(p.price)} ฿</div>`}</div></button>`).join("")
+    : `<div class="pempty">ไม่พบสินค้า${q ? ` "${esc(q)}"` : ""}</div>`;
+}
+// Price-list controls: search box, sort select (remembered), category chips (remembered).
+$("pq").addEventListener("input", renderPrices);
+$("psort").addEventListener("change", () => { setPref("price_sort", $("psort").value); renderPrices(); });
+$("pcat").addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  priceCat = b.dataset.cat; setPref("price_cat", priceCat);
+  renderPrices();
+});
+
+// Show a short message near the bottom for 1.8 s.
+let toastTimer = null;
+function toast(msg) {
+  $("toast").textContent = msg;
+  $("toast").classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $("toast").classList.remove("show"), 1800);
+}
+// Tap a product in the price list → confirm popup → add it to the basket.
+$("plist").addEventListener("click", async (e) => {
+  const id = e.target.closest(".pitem")?.dataset.id;
+  if (!id || !(await confirmPick(id))) return;
+  addManual(id);
+  toast(`เพิ่ม ${catalog[id].name} แล้ว · รวม ${$("total").textContent} ฿`);
+});
+
+// "ยืนยันยอด": send corrections and the log (fire-and-forget), then show the final amount.
+$("confirm").addEventListener("click", async () => {
+  const total = $("total").textContent;
+  // Items the buyer actively corrected go to the admin review queue (not straight into the
+  // model). Untouched items are skipped so a hurried "confirm" can't teach a mistake.
+  // Fire-and-forget; showing the total must never wait on or fail because of this.
+  if (scan) {
+    for (const r of rows.filter((x) => x.box && x.productId && x.productId !== x.original)) {
+      const fd = new FormData();
+      fd.append("scan_id", scan.scan_id); fd.append("product_id", r.productId);
+      fd.append("predicted", r.original || "");
+      ["x0", "y0", "x1", "y1"].forEach((k, i) => fd.append(k, r.box[i]));
+      fetch("/api/feedback", { method: "POST", body: fd }).catch(() => {});
+    }
+  }
+  // Log guessed vs final for accuracy reports (tools/accuracy_report.py).
+  const log = {
+    scan_id: scan ? scan.scan_id : null,
+    detected: [...rows.filter((r) => r.box), ...removed].map((r) => ({
+      box: r.box, predicted: r.original || null, final: rows.includes(r) ? r.productId : null, qty: r.qty || 1 })),
+    added: rows.filter((r) => !r.box).flatMap((r) => Array(r.qty || 1).fill(r.productId)),
+    total: Number($("total").textContent),
+    discount: quote && quoteSig === JSON.stringify(basketItems()) ? quote.discount : 0,
+    promos: quote ? [...new Set(quote.lines.flatMap((l) => l.promos.map((x) => x.id)))] : [],
+  };
+  fetch("/api/log", { method: "POST", headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify(log) }).catch(() => {});
+  document.querySelectorAll("main > *:not(#done)").forEach((el) => el.style.display = "none");
+  document.querySelector("footer").style.display = "none";
+  $("tabs").style.display = "none";
+  $("doneTotal").textContent = total + " ฿";
+  $("done").style.display = "block";
+});
+
+// Start: load products, then open the view named in the URL.
+loadCatalog().then(showView);
+</script>
+</body>
+</html>

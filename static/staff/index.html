@@ -1,0 +1,887 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FWSHOP Staff</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+  /* Theme tokens (same palette as the buyer page). */
+  :root {
+    --bg: #f6f7f9; --card: #fff; --ink: #1b1f24; --muted: #6b7280; --line: #e5e7eb;
+    --accent: #e4002b; --ok: #0f9d58; --ok-bg: #e7f6ee; --warn: #f59e0b; --warn-bg: #fff7e6;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font-family: "IBM Plex Sans Thai", system-ui, sans-serif; font-size: 16px; }
+  /* Sticky header: back button + title bar, then the tab row. */
+  header { background: var(--card); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
+  .bar { display: flex; align-items: center; gap: 8px; padding: 10px 12px; min-height: 56px; }
+  .bar h1 { font-size: 18px; margin: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .backbtn { border: 1px solid var(--line); background: var(--bg); border-radius: 10px; font: inherit; font-weight: 700;
+             padding: 8px 14px; cursor: pointer; white-space: nowrap; }
+  .tabs { display: flex; }
+  .tabs a { flex: 1; text-align: center; text-decoration: none; padding: 10px 4px; color: var(--muted); font-weight: 600;
+            font-size: 15px; border-bottom: 3px solid transparent; }
+  .tabs a.on { color: var(--ink); border-color: var(--accent); }
+  .badge { display: inline-block; min-width: 20px; padding: 0 6px; border-radius: 10px; background: var(--accent);
+           color: #fff; font-size: 12px; margin-left: 2px; }
+  /* Layout, cards, form controls, buttons. */
+  main { max-width: 720px; margin: 0 auto; padding: 16px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+  .hint { color: var(--muted); font-size: 14px; margin: 0 0 12px; }
+  input[type=search], input[type=password], input[type=text], input[type=number], select {
+    width: 100%; font: inherit; padding: 10px; border-radius: 10px; border: 1px solid var(--line); background: #fff; }
+  label.f { display: block; font-size: 14px; color: var(--muted); margin: 12px 0 4px; }
+  .btn { border: 0; border-radius: 10px; padding: 10px 16px; font: inherit; font-weight: 700; cursor: pointer;
+         background: var(--ink); color: #fff; text-decoration: none; display: inline-block; text-align: center; }
+  .btn.red { background: var(--accent); }
+  .btn.ghost { background: #fff; color: var(--ink); border: 1px solid var(--line); }
+  .btn:disabled { opacity: .4; cursor: default; }
+  .btn.big { display: block; width: 100%; padding: 16px; font-size: 17px; }
+  .row2 { display: flex; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
+  .row2 > * { flex: 1; }
+  /* List controls: search toolbar, category chips, filter/sort selects, "nothing found" note. */
+  .toolbar { display: flex; gap: 8px; align-items: center; }
+  .chips { display: flex; gap: 6px; margin-top: 10px; overflow-x: auto; scrollbar-width: none; }
+  .chips::-webkit-scrollbar { display: none; }
+  .chips button { flex: none; border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 999px;
+                  padding: 6px 12px; font: inherit; font-size: 14px; cursor: pointer; white-space: nowrap; }
+  .chips button.on { background: var(--ink); border-color: var(--ink); color: #fff; }
+  .chips button span { color: var(--muted); margin-left: 4px; }
+  .chips button.on span { color: #c9cdd3; }
+  .toolbar input[type=search] { flex: 1; }
+  .filters { display: flex; gap: 8px; margin-top: 10px; }
+  .filters select { flex: 1; min-width: 0; padding: 8px; font-size: 14px; }
+  .empty { padding: 16px; text-align: center; }
+  .empty button { border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; }
+  /* Product rows (HR + manage lists); hidden products are dimmed. Pills = small status labels. */
+  .list { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+  .prod { display: grid; grid-template-columns: 48px 1fr auto; gap: 10px; align-items: center; cursor: pointer;
+          background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px;
+          text-decoration: none; color: inherit; }
+  .prod:hover { border-color: var(--muted); }
+  .prod.hidden { opacity: .55; }
+  .thumb { width: 48px; height: 48px; border-radius: 8px; object-fit: contain; background: #fafafa; border: 1px solid var(--line); }
+  .sub { color: var(--muted); font-size: 13px; }
+  .pill { font-size: 13px; font-weight: 700; padding: 2px 10px; border-radius: 10px; white-space: nowrap; }
+  .pill.low { background: var(--warn-bg); color: #9a5b00; }
+  .pill.good { background: var(--ok-bg); color: var(--ok); }
+  .pill.off { background: var(--line); color: var(--muted); }
+  /* HR photo grid for one product. */
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; margin-top: 12px; }
+  .ph { background: var(--card); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .ph img { display: block; width: 100%; aspect-ratio: 1; object-fit: contain; background: #fafafa; }
+  .ph div { display: flex; justify-content: space-between; align-items: center; padding: 4px 8px; font-size: 12px; color: var(--muted); }
+  .ph button { border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; }
+  /* Admin review cards. */
+  .review { display: grid; grid-template-columns: 120px 1fr; gap: 12px; margin-bottom: 10px; }
+  .review img { width: 120px; height: 120px; object-fit: contain; background: #fafafa; border-radius: 8px; border: 1px solid var(--line); }
+  .review .acts { display: flex; gap: 8px; margin-top: 8px; }
+  /* Inline success/error messages; edit-form extras (danger zone, link row). */
+  .msg { padding: 10px 12px; border-radius: 10px; font-size: 14px; margin: 10px 0; display: none; }
+  .msg.ok { background: var(--ok-bg); color: var(--ok); display: block; }
+  .msg.err { background: var(--warn-bg); color: #9a5b00; display: block; }
+  .price { font-weight: 700; white-space: nowrap; }
+  .danger { margin-top: 24px; padding-top: 16px; border-top: 1px dashed var(--line); }
+  .linkrow { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 8px; }
+  /* Promotion editor: kind switch, weekday toggles, product checklist, category picks, live preview. */
+  .seg { display: flex; border: 1.5px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .seg button { flex: 1; border: 0; background: #fff; padding: 10px; font: inherit; font-weight: 600; cursor: pointer; color: var(--muted); }
+  .seg button.on { background: var(--ink); color: #fff; }
+  .two { display: flex; gap: 8px; }
+  .two > * { flex: 1; min-width: 0; }
+  .days { display: flex; gap: 4px; flex-wrap: wrap; }
+  .days label { display: flex; align-items: center; justify-content: center; min-width: 40px; padding: 8px 6px; border: 1.5px solid var(--line);
+                border-radius: 8px; cursor: pointer; font-size: 14px; }
+  .days input { display: none; }
+  .days label:has(input:checked) { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .picklist { max-height: 260px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; margin-top: 6px; }
+  .picklist label { display: flex; gap: 8px; align-items: center; padding: 8px 10px; border-bottom: 1px solid var(--line); font-size: 14px; cursor: pointer; }
+  .picklist label:last-child { border-bottom: 0; }
+  .picklist .pp { margin-left: auto; color: var(--muted); white-space: nowrap; }
+  .catpick { display: flex; gap: 6px; flex-wrap: wrap; }
+  .catpick label { display: flex; gap: 6px; align-items: center; padding: 6px 10px; border: 1.5px solid var(--line); border-radius: 999px; font-size: 14px; cursor: pointer; }
+  .preview { background: #fdecef; color: var(--accent); border-radius: 10px; padding: 10px 12px; font-weight: 600; margin-top: 10px; font-size: 14px; }
+  /* Promotion list cards and status pills (live = running, wait = scheduled / outside its time window). */
+  .pcard { display: block; text-decoration: none; color: inherit; margin-bottom: 8px; }
+  .pcard:hover { border-color: var(--muted); }
+  .pcard .top { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+  .pill.live { background: var(--ok-bg); color: var(--ok); }
+  .pill.wait { background: #e8f0fe; color: #1a56db; }
+  .warn { color: #9a5b00; font-size: 13px; margin-top: 4px; }
+  .switch { display: flex; gap: 8px; align-items: center; margin-top: 14px; font-weight: 600; }
+  [hidden] { display: none !important; }
+  @media (max-width: 420px) { .review { grid-template-columns: 90px 1fr; } .review img { width: 90px; height: 90px; } }
+</style>
+</head>
+<body>
+<!-- Header: back button (detail screens only), title, and the four tabs (hidden until logged in) -->
+<header>
+  <div class="bar">
+    <button class="backbtn" id="back" hidden>← กลับ</button>
+    <h1 id="title">FWSHOP Staff</h1>
+  </div>
+  <nav class="tabs" id="tabs" hidden>
+    <a href="#/products" data-tab="products">📷 ถ่ายรูป</a>
+    <a href="#/review" data-tab="review">✅ ตรวจ<span class="badge" id="pcount" hidden>0</span></a>
+    <a href="#/manage" data-tab="manage">⚙️ สินค้า</a>
+    <a href="#/promos" data-tab="promos">🏷 โปร</a>
+  </nav>
+</header>
+<main>
+  <!-- PIN screen (shown by showLogin when the server answers 401/403) -->
+  <section id="v-login" hidden>
+    <div class="card">
+      <p class="hint">ใส่ PIN ของ staff</p>
+      <input id="pin" type="password" inputmode="numeric" autocomplete="off">
+      <p><button class="btn" id="pinGo">เข้าใช้</button></p>
+      <div class="msg" id="pinMsg"></div>
+    </div>
+  </section>
+
+  <!-- HR: product list -->
+  <section id="v-products" hidden>
+    <p class="hint">เลือกสินค้า แล้วถ่ายรูป <b>ทีละชิ้น</b> วางบนจุดเดียวกับที่ลูกค้าวาง ถ่ายหลายด้าน (หน้า · หลัง · ข้าง · วางนอน) ชิ้นละ 3–5 รูป</p>
+    <input id="q" type="search" placeholder="ค้นหาชื่อสินค้า">
+    <div class="chips" id="qcat" role="group" aria-label="กรองตามหมวด"></div>
+    <div class="filters">
+      <select id="qPhoto" aria-label="กรองตามรูปจริง"></select>
+      <select id="qSort" aria-label="เรียงลำดับ"></select>
+    </div>
+    <div class="list" id="prods"></div>
+  </section>
+
+  <!-- HR: one product's photos -->
+  <section id="v-product" hidden>
+    <div class="card">
+      <div style="font-weight:700" id="pName"></div>
+      <div class="linkrow"><span class="sub" id="pSub"></span><a class="sub" id="pEdit">✏️ แก้ไขข้อมูล</a></div>
+    </div>
+    <p></p>
+    <label class="btn red big" for="cam">📷 ถ่ายรูปเพิ่ม</label>
+    <input id="cam" type="file" accept="image/*" capture="environment" multiple hidden>
+    <div class="msg" id="upMsg"></div>
+    <div class="grid" id="photos"></div>
+  </section>
+
+  <!-- Admin review -->
+  <section id="v-review" hidden>
+    <p class="hint">รูปที่ลูกค้าแก้ไขชื่อสินค้า ตรวจว่าถูกไหม ✓ = เอาไปใช้เป็นรูปอ้างอิง · ✕ = ทิ้ง</p>
+    <div class="filters" id="rFilters">
+      <select id="rKind" aria-label="ประเภท">
+        <option value="">ทุกรายการ</option><option value="wrong">ระบบทายผิด แล้วลูกค้าแก้</option><option value="unsure">ระบบไม่แน่ใจ ลูกค้าเลือกเอง</option>
+      </select>
+      <select id="rSort" aria-label="เรียงลำดับ">
+        <option value="old">เก่าสุดก่อน</option><option value="new">ใหม่สุดก่อน</option>
+      </select>
+    </div>
+    <p></p>
+    <div id="pending"></div>
+  </section>
+
+  <!-- Manage: list -->
+  <section id="v-manage" hidden>
+    <div class="toolbar">
+      <input id="mq" type="search" placeholder="ค้นหาชื่อหรือรหัส">
+      <a class="btn red" href="#/manage/new">+ เพิ่ม</a>
+    </div>
+    <div class="chips" id="mcat" role="group" aria-label="กรองตามหมวด"></div>
+    <div class="filters">
+      <select id="mStatus" aria-label="สถานะ">
+        <option value="active">ขายอยู่</option><option value="hidden">ซ่อนอยู่</option><option value="all">ทุกสถานะ</option>
+      </select>
+      <select id="mPhoto" aria-label="กรองตามรูปจริง"></select>
+      <select id="mSort" aria-label="เรียงลำดับ"></select>
+    </div>
+    <div class="list" id="mlist"></div>
+  </section>
+
+  <!-- Manage: create / edit -->
+  <section id="v-edit" hidden>
+    <div class="card">
+      <div class="sub" id="eId"></div>
+      <label class="f" for="eName">ชื่อสินค้า</label>
+      <input id="eName" type="text" maxlength="120">
+      <label class="f" for="ePrice">ราคา (บาท)</label>
+      <input id="ePrice" type="number" min="0.01" step="0.01" inputmode="decimal">
+      <label class="f" for="eCat">หมวด</label>
+      <select id="eCat">
+        <option value="snack">ขนม / อาหาร</option>
+        <option value="drink">เครื่องดื่ม</option>
+        <option value="supplement">Supplements</option>
+      </select>
+      <div class="msg" id="eMsg"></div>
+      <div class="row2"><button class="btn" id="eSave">บันทึก</button></div>
+      <div class="linkrow" id="ePhotosRow"><span class="sub" id="eStatus"></span><a class="sub" id="ePhotos">📷 รูปของสินค้านี้</a></div>
+
+      <div class="danger" id="eDanger">
+        <div class="row2">
+          <button class="btn ghost" id="eHide"></button>
+          <button class="btn ghost" id="eDelete" style="color:var(--accent)">ลบถาวร</button>
+        </div>
+        <p class="sub" id="eDeleteWhy"></p>
+      </div>
+    </div>
+  </section>
+  <!-- Promotions: list -->
+  <section id="v-promos" hidden>
+    <div class="toolbar">
+      <select id="prStatus" aria-label="สถานะ">
+        <option value="">ทุกสถานะ</option><option value="active">กำลังใช้</option><option value="waiting">รอช่วงเวลา</option>
+        <option value="scheduled">ตั้งเวลาไว้</option><option value="expired">หมดอายุ</option><option value="off">ปิดอยู่</option>
+      </select>
+      <a class="btn red" href="#/promo/new">+ เพิ่มโปร</a>
+    </div>
+    <p></p>
+    <div id="prList"></div>
+  </section>
+
+  <!-- Promotions: create / edit -->
+  <section id="v-promo" hidden>
+    <div class="card">
+      <label class="f" for="prName">ชื่อโปร (ลูกค้าเห็น)</label>
+      <input id="prName" type="text" maxlength="80" placeholder="เช่น โค้กลดต้อนรับปีใหม่">
+
+      <label class="f">ประเภท</label>
+      <div class="seg" id="prKind"><button data-kind="discount">ลดราคา</button><button data-kind="buy_get">ซื้อ X แถม Y</button></div>
+
+      <div id="prDisc">
+        <label class="f">ส่วนลด</label>
+        <div class="two">
+          <input id="prValue" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="เช่น 2 หรือ 10">
+          <select id="prDType"><option value="amount">บาท ต่อชิ้น</option><option value="percent">% ต่อชิ้น</option></select>
+        </div>
+      </div>
+      <div id="prBG" hidden>
+        <label class="f">ซื้อ … แถม …</label>
+        <div class="two">
+          <input id="prBuy" type="number" min="1" max="20" step="1" inputmode="numeric" aria-label="ซื้อ">
+          <input id="prGet" type="number" min="1" max="20" step="1" inputmode="numeric" aria-label="แถม">
+        </div>
+        <p class="sub">คละสินค้าในโปรได้ ชิ้นที่ถูกที่สุดในแต่ละชุดจะฟรี</p>
+      </div>
+
+      <label class="f">ใช้กับหมวด (ทั้งหมวด)</label>
+      <div class="catpick" id="prCats"></div>
+      <label class="f" for="prSearch">หรือเลือกสินค้า <span id="prSelCount"></span></label>
+      <input id="prSearch" type="search" placeholder="ค้นหาชื่อสินค้า">
+      <div class="picklist" id="prProds"></div>
+      <div class="preview" id="prPreview" hidden></div>
+
+      <label class="f">ช่วงวันที่ (เว้นว่าง = ไม่จำกัด)</label>
+      <div class="two">
+        <input id="prStart" type="datetime-local" aria-label="เริ่ม">
+        <input id="prEnd" type="datetime-local" aria-label="สิ้นสุด">
+      </div>
+      <label class="f">เฉพาะวัน (ไม่เลือก = ทุกวัน)</label>
+      <div class="days" id="prDays"></div>
+      <label class="f">เฉพาะช่วงเวลาในวัน (เว้นว่าง = ทั้งวัน)</label>
+      <div class="two">
+        <input id="prFrom" type="time" aria-label="ตั้งแต่">
+        <input id="prTo" type="time" aria-label="ถึง">
+      </div>
+
+      <label class="switch"><input type="checkbox" id="prEnabled"> เปิดใช้งาน</label>
+      <div class="msg" id="prMsg"></div>
+      <div class="row2"><button class="btn" id="prSave">บันทึก</button></div>
+      <div class="danger" id="prDanger"><button class="btn ghost" id="prDelete" style="color:var(--accent)">ลบโปรนี้</button></div>
+    </div>
+  </section>
+</main>
+
+<script>
+/*
+ * FWSHOP staff page — for HR (reference photos) and the admin (review, products, promotions).
+ * Every /api/staff/* call sends the PIN in the X-Staff-Pin header (or works only on the server PC
+ * when no PIN is configured).
+ *
+ * Screens (hash routes, see route):
+ *   #/products            HR: products sorted by how many real photos they still need
+ *   #/product/<id>        HR: one product's reference photos — take more / delete
+ *   #/review              admin: buyer corrections waiting for approval
+ *   #/manage              admin: product list (add / edit / hide / delete)
+ *   #/manage/new|<id>     admin: product form
+ *   #/promos              admin: promotion list
+ *   #/promo/new|<id>      admin: promotion form
+ *
+ * Main state:
+ *   PIN         staff PIN (remembered on this device)
+ *   products    id → product incl. hidden ones, real_photos count and delete_blocked reasons
+ *   promos      promotions with status / label / overlap warnings from the server
+ *   catFilter   category chip shared by the HR and manage lists
+ *
+ * API used: /api/staff/check, /api/staff/products, /api/staff/refs, /api/staff/refimg, /api/staff/ref,
+ *           /api/staff/pending (+ /image, /approve, /reject), /api/staff/promos, /api/refimg (thumbnails)
+ */
+const $ = (id) => document.getElementById(id);
+// HTML-escape text for innerHTML; format prices; category labels.
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fmt = (n) => Number.isInteger(n) ? String(n) : Number(n).toFixed(2);
+const CAT = { snack: "ขนม/อาหาร", drink: "เครื่องดื่ม", supplement: "Supplements" };
+let PIN = "";
+try { PIN = localStorage.getItem("fw_staff_pin") || ""; } catch {}
+let products = {};   // id -> product (incl. hidden), from /api/staff/products
+let authed = false;
+
+// fetch() with the PIN header. Throws Error("auth") after showing the PIN screen on 401/403,
+// or Error(<server detail>) on any other failure.
+async function api(path, opts = {}) {
+  const res = await fetch(path, { ...opts, headers: { ...(opts.headers || {}), "X-Staff-Pin": PIN } });
+  if (res.status === 401 || res.status === 403) { authed = false; showLogin((await res.json()).detail); throw new Error("auth"); }
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || res.status);
+  return res;
+}
+// api() + parse JSON.
+const json = (path, opts) => api(path, opts).then((r) => r.json());
+// <img> can't send the PIN header, so fetch the image and use a blob URL.
+async function imgSrc(path) { return URL.createObjectURL(await (await api(path)).blob()); }
+// Reload every product (incl. hidden) into `products`.
+async function loadProducts() {
+  products = Object.fromEntries((await json("/api/staff/products")).map((p) => [p.id, p]));
+}
+
+// ---------- routing: #/products, #/product/<id>, #/review, #/manage, #/manage/new|<id>, #/promos, #/promo/new|<id> ----------
+// Each screen has its own URL, so the phone's back button / swipe works and a refresh stays put.
+const PARENT = { product: "#/products", edit: "#/manage", promo: "#/promos" };
+// Remember the previous hash so the back button can use real history when possible.
+let prevHash = null, curHash = location.hash;
+window.addEventListener("hashchange", () => { prevHash = curHash; curHash = location.hash; route(); });
+
+// Header back button: return to the current screen's parent list.
+$("back").onclick = () => {
+  const parent = $("back").dataset.parent;
+  // Came here from the parent screen → real "back" (keeps history tidy); else jump to the parent.
+  if (prevHash === parent) history.back(); else location.replace(parent);
+};
+
+// Show one <section id="v-<view>">, set the title, highlight a tab, and show the back button on detail screens.
+function showView(view, title, tab) {
+  for (const s of document.querySelectorAll("main > section")) s.hidden = s.id !== "v-" + view;
+  $("title").textContent = title;
+  $("tabs").hidden = view === "login";
+  document.querySelectorAll(".tabs a").forEach((a) => a.classList.toggle("on", a.dataset.tab === tab));
+  $("back").hidden = !PARENT[view];
+  if (PARENT[view]) $("back").dataset.parent = PARENT[view];
+  window.scrollTo(0, 0);
+}
+// PIN screen; shows the error only if a PIN was already tried.
+function showLogin(detail) {
+  showView("login", "FWSHOP Staff");
+  if (detail && PIN) { $("pinMsg").className = "msg err"; $("pinMsg").textContent = detail === "wrong PIN" ? "PIN ไม่ถูกต้อง" : detail; }
+}
+// PIN entered: remember it and retry the current route.
+$("pinGo").onclick = () => {
+  PIN = $("pin").value.trim();
+  try { localStorage.setItem("fw_staff_pin", PIN); } catch {}
+  route();
+};
+$("pin").addEventListener("keydown", (e) => { if (e.key === "Enter") $("pinGo").click(); });
+
+// Router: check the PIN once (and load products), then open the screen named in the URL hash.
+async function route() {
+  try {
+    if (!authed) { await json("/api/staff/check"); authed = true; await loadProducts(); refreshPendingCount(); }
+    const [, a, b] = (location.hash || "#/products").split("/");
+    if (a === "product" && products[b]) return openProduct(b);
+    if (a === "review") return openReview();
+    if (a === "manage" && b === "new") return openEdit(null);
+    if (a === "manage" && products[b]) return openEdit(b);
+    if (a === "manage") return openManage();
+    if (a === "promos") return openPromos();
+    if (a === "promo") return openPromo(b === "new" ? null : decodeURIComponent(b));
+    if (location.hash !== "#/products") { location.replace("#/products"); return; }
+    openProducts();
+  } catch (err) { if (err.message !== "auth") alert("โหลดไม่สำเร็จ: " + err.message); }
+}
+
+// ---------- HR ----------
+// One product row (thumbnail, name, id · price · category, right-side pill) linking to `href`.
+function prodRow(p, href, pill) {
+  return `<a class="prod ${p.hidden ? "hidden" : ""}" href="${href}">
+    <img class="thumb" src="/api/refimg/${esc(p.id)}" alt="" onerror="this.style.visibility='hidden'">
+    <div><div>${esc(p.name)}</div><div class="sub">${esc(p.id)} · ${fmt(p.price)} ฿ · ${CAT[p.category] || esc(p.category)}</div></div>
+    ${pill}</a>`;
+}
+// #/products: HR's product list.
+async function openProducts() {
+  showView("products", "ถ่ายรูปสินค้า", "products");
+  await loadProducts();
+  renderProducts();
+}
+// Category filter shared by both lists ("" = all). Remembered on this device.
+let catFilter = "";
+try { catFilter = localStorage.getItem("fw_staff_cat") || ""; } catch {}
+if (catFilter && !CAT[catFilter]) catFilter = "";
+// Category chips with counts for `pool`; clicking one sets catFilter (remembered) and calls onChange.
+function renderChips(el, pool, onChange) {
+  const n = (c) => pool.filter((p) => !c || p.category === c).length;
+  el.innerHTML = [["", "ทั้งหมด"], ...Object.entries(CAT)].map(([c, label]) =>
+    `<button data-cat="${c}" class="${c === catFilter ? "on" : ""}" aria-pressed="${c === catFilter}">${label}<span>${n(c)}</span></button>`).join("");
+  el.onclick = (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    catFilter = b.dataset.cat;
+    try { localStorage.setItem("fw_staff_cat", catFilter); } catch {}
+    onChange();
+  };
+}
+const inCat = (p) => !catFilter || p.category === catFilter;
+
+// Saved per device: each list remembers its own filter/sort.
+function pref(key, def) { try { return localStorage.getItem("fw_staff_" + key) ?? def; } catch { return def; } }
+function setPref(key, v) { try { localStorage.setItem("fw_staff_" + key, v); } catch {} }
+
+// Filter by number of real (office) photos: value → [label, test].
+const PHOTO_FILTERS = {
+  "": ["รูปจริง: ทั้งหมด", () => true],
+  none: ["ยังไม่มีรูปจริง", (p) => p.real_photos === 0],
+  low: ["รูปจริงยังไม่ครบ 3", (p) => p.real_photos < 3],
+  ok: ["รูปจริงครบ 3 ขึ้นไป", (p) => p.real_photos >= 3],
+};
+const byId = (a, b) => a.id.localeCompare(b.id);
+// Sort options shared by the HR and manage lists: value → [label, compare].
+const SORTS = {
+  photos: ["เรียง: รูปจริงน้อยสุดก่อน", (a, b) => a.real_photos - b.real_photos || byId(a, b)],
+  id: ["เรียง: รหัส", byId],
+  name: ["เรียง: ชื่อ ก–ฮ / A–Z", (a, b) => a.name.localeCompare(b.name, "th") || byId(a, b)],
+  price_asc: ["เรียง: ราคาต่ำ → สูง", (a, b) => a.price - b.price || byId(a, b)],
+  price_desc: ["เรียง: ราคาสูง → ต่ำ", (a, b) => b.price - a.price || byId(a, b)],
+};
+// Fill a <select> from a {value: [label, ...]} map, restore the saved choice, re-render on change.
+function bindSelect(el, key, options, def, onChange) {
+  if (options) el.innerHTML = Object.entries(options).map(([v, [label]]) => `<option value="${v}">${label}</option>`).join("");
+  const saved = pref(key, def);
+  el.value = [...el.options].some((o) => o.value === saved) ? saved : def;
+  el.addEventListener("change", () => { setPref(key, el.value); onChange(); });
+}
+// Search matches the name or the id.
+const matchesQuery = (p, q) => !q || p.name.toLowerCase().includes(q) || p.id.includes(q);
+// "Nothing matches" note with a reset link for the given list.
+function emptyNote(clear) {
+  return `<div class="card sub empty">ไม่พบสินค้าที่ตรงกับตัวกรอง · <button data-clear="${clear}">ล้างตัวกรอง</button></div>`;
+}
+
+// Draw the HR list: chips, photo filter, sort, and "X / Y products have 3+ real photos".
+function renderProducts() {
+  const q = $("q").value.trim().toLowerCase();
+  const all = Object.values(products).filter((p) => !p.hidden);
+  renderChips($("qcat"), all, renderProducts);
+  const visible = all.filter(inCat);
+  const list = visible.filter((p) => matchesQuery(p, q) && PHOTO_FILTERS[$("qPhoto").value][1](p))
+    .sort(SORTS[$("qSort").value][1]);
+  const done = visible.filter((p) => p.real_photos >= 3).length;
+  $("prods").innerHTML = `<div class="sub">มีรูปจริงครบ 3 รูปแล้ว ${done} / ${visible.length} สินค้า · แสดง ${list.length}</div>` +
+    (list.length ? list.map((p) => prodRow(p, `#/product/${encodeURIComponent(p.id)}`,
+      `<span class="pill ${p.real_photos >= 3 ? "good" : "low"}">รูปจริง ${p.real_photos}</span>`)).join("") : emptyNote("products"));
+}
+// HR list controls: search, photo filter, sort (both remembered).
+$("q").addEventListener("input", renderProducts);
+bindSelect($("qPhoto"), "hr_photo", PHOTO_FILTERS, "", renderProducts);
+bindSelect($("qSort"), "hr_sort", SORTS, "photos", renderProducts);
+
+let current = null;
+// #/product/<id>: header card + this product's reference photos.
+async function openProduct(id) {
+  current = id;
+  const p = products[id];
+  showView("product", p.name, "products");
+  $("pName").textContent = p.name;
+  $("pSub").textContent = `${p.id} · ${fmt(p.price)} ฿` + (p.hidden ? " · ซ่อนอยู่" : "");
+  $("pEdit").href = `#/manage/${encodeURIComponent(id)}`;
+  $("upMsg").className = "msg";
+  await renderPhotos();
+}
+// Draw the photo grid (website photo, HR photos, approved buyer photos); images load via imgSrc.
+async function renderPhotos() {
+  const files = await json(`/api/staff/refs/${current}`);
+  const kind = { site: "รูปจากเว็บ", hr: "HR", buyer: "จากลูกค้า" };
+  $("photos").innerHTML = files.map((f) => `<div class="ph" data-file="${esc(f.file)}">
+      <img alt=""><div><span>${kind[f.kind]}</span>${f.kind === "site" ? "" : `<button data-del="${esc(f.file)}">ลบ</button>`}</div></div>`).join("")
+    || `<div class="sub">ยังไม่มีรูป</div>`;
+  for (const el of $("photos").querySelectorAll(".ph")) {
+    imgSrc(`/api/staff/refimg/${current}/${encodeURIComponent(el.dataset.file)}`).then((u) => el.querySelector("img").src = u).catch(() => {});
+  }
+}
+// Delete one reference photo (website photo has no delete button).
+$("photos").addEventListener("click", async (e) => {
+  const f = e.target.dataset.del;
+  if (!f || !confirm("ลบรูปนี้?")) return;
+  await api(`/api/staff/ref/${current}/${encodeURIComponent(f)}`, { method: "DELETE" });
+  renderPhotos();
+});
+// HR took photos: upload one by one (the server crops the product), then report how many worked.
+$("cam").addEventListener("change", async (e) => {
+  const files = [...e.target.files];
+  e.target.value = "";
+  if (!files.length) return;
+  let ok = 0, noBox = 0, fail = 0;
+  for (const [i, file] of files.entries()) {
+    $("upMsg").className = "msg ok";
+    $("upMsg").textContent = `กำลังบันทึก ${i + 1} / ${files.length}…`;
+    const fd = new FormData();
+    fd.append("product_id", current); fd.append("file", file);
+    try {
+      const r = await json("/api/staff/ref", { method: "POST", body: fd });
+      ok++; if (!r.auto_cropped) noBox++;
+    } catch (err) { if (err.message === "auth") return; fail++; }
+  }
+  $("upMsg").className = fail || noBox ? "msg err" : "msg ok";
+  $("upMsg").textContent = `บันทึกแล้ว ${ok} รูป` +
+    (noBox ? ` · ${noBox} รูปหาตัวสินค้าไม่เจอ เก็บทั้งรูปไว้ (ถ้าพื้นหลังรกควรลบแล้วถ่ายใหม่)` : "") +
+    (fail ? ` · ไม่สำเร็จ ${fail} รูป` : "");
+  renderPhotos();
+});
+
+// ---------- Admin review ----------
+// Update the red count badge on the review tab.
+async function refreshPendingCount() {
+  try {
+    const n = (await json("/api/staff/pending")).length;
+    $("pcount").textContent = n; $("pcount").hidden = n === 0;
+  } catch {}
+}
+// <option>s for the review card's product select (hidden products only if already selected).
+function productOptions(selected) {
+  return Object.values(products).filter((p) => !p.hidden || p.id === selected).map((p) =>
+    `<option value="${esc(p.id)}" ${p.id === selected ? "selected" : ""}>${esc(p.name)} · ${fmt(p.price)}฿</option>`).join("");
+}
+// #/review: list buyer corrections (filter: wrong guess vs unsure; sort by time) with approve/reject.
+async function openReview() {
+  showView("review", "ตรวจ label", "review");
+  const all = await json("/api/staff/pending");
+  $("pcount").textContent = all.length; $("pcount").hidden = all.length === 0;
+  $("rFilters").hidden = all.length === 0;
+  if (!all.length) { $("pending").innerHTML = `<div class="card sub">ไม่มีรายการรอตรวจ 🎉</div>`; return; }
+  const kind = $("rKind").value;
+  const items = all.filter((m) => !kind || (kind === "unsure") === !m.predicted)
+    .sort((a, b) => ($("rSort").value === "new" ? -1 : 1) * a.time.localeCompare(b.time));
+  if (!items.length) { $("pending").innerHTML = `<div class="card sub empty">ไม่มีรายการประเภทนี้ (ทั้งหมด ${all.length})</div>`; return; }
+  const name = (id) => id ? esc(products[id]?.name || id) : "ไม่แน่ใจ (ให้ลูกค้าเลือก)";
+  $("pending").innerHTML = items.map((m) => `<div class="card review" data-id="${m.id}">
+      <img alt="">
+      <div>
+        <div class="sub">${esc(m.time.replace("T", " "))}</div>
+        <div class="sub">ระบบทาย: ${name(m.predicted)}</div>
+        <div style="margin:4px 0">ลูกค้าเลือก: <b>${name(m.proposed)}</b></div>
+        <select>${productOptions(m.proposed)}</select>
+        <div class="acts"><button class="btn" data-act="approve">✓ ใช้</button>
+          <button class="btn ghost" data-act="reject">✕ ทิ้ง</button></div>
+      </div></div>`).join("");
+  for (const el of $("pending").querySelectorAll(".review")) {
+    imgSrc(`/api/staff/pending/${el.dataset.id}/image`).then((u) => el.querySelector("img").src = u).catch(() => {});
+  }
+}
+// Review filters (remembered).
+bindSelect($("rKind"), "r_kind", null, "", () => openReview());
+bindSelect($("rSort"), "r_sort", null, "old", () => openReview());
+// Approve (with the product chosen in the card's select) or reject one correction.
+$("pending").addEventListener("click", async (e) => {
+  const act = e.target.dataset.act;
+  if (!act) return;
+  const card = e.target.closest(".review");
+  e.target.disabled = true;
+  const opts = { method: "POST" };
+  if (act === "approve") {
+    opts.body = new FormData();
+    opts.body.append("product_id", card.querySelector("select").value);
+  }
+  try { await api(`/api/staff/pending/${card.dataset.id}/${act}`, opts); card.remove(); }
+  catch (err) { e.target.disabled = false; alert("ไม่สำเร็จ: " + err.message); }
+  refreshPendingCount();
+  if (!$("pending").children.length) openReview();
+});
+
+// ---------- Manage products ----------
+// #/manage: product management list.
+async function openManage() {
+  showView("manage", "จัดการสินค้า", "manage");
+  await loadProducts();
+  renderManage();
+}
+// Draw the manage list: status (selling / hidden / all), chips, photo filter, sort.
+function renderManage() {
+  const q = $("mq").value.trim().toLowerCase();
+  const status = $("mStatus").value;
+  const inStatus = (p) => status === "all" || (status === "hidden") === p.hidden;
+  renderChips($("mcat"), Object.values(products).filter(inStatus), renderManage);
+  const all = Object.values(products).filter(inCat);
+  const list = all.filter((p) => inStatus(p) && matchesQuery(p, q) && PHOTO_FILTERS[$("mPhoto").value][1](p))
+    .sort(SORTS[$("mSort").value][1]);
+  const nHidden = all.filter((p) => p.hidden).length;
+  $("mlist").innerHTML = `<div class="sub">${all.length - nHidden} สินค้าที่ขายอยู่${nHidden ? ` · ซ่อน ${nHidden}` : ""} · แสดง ${list.length}</div>` +
+    (list.length ? list.map((p) => prodRow(p, `#/manage/${encodeURIComponent(p.id)}`,
+      p.hidden ? `<span class="pill off">ซ่อน</span>` : `<span class="price">${fmt(p.price)} ฿</span>`)).join("") : emptyNote("manage"));
+}
+// Manage list controls (remembered).
+$("mq").addEventListener("input", renderManage);
+bindSelect($("mStatus"), "m_status", null, "active", renderManage);
+bindSelect($("mPhoto"), "m_photo", PHOTO_FILTERS, "", renderManage);
+bindSelect($("mSort"), "m_sort", SORTS, "id", renderManage);
+
+// "ล้างตัวกรอง" link shown when a list comes out empty
+document.addEventListener("click", (e) => {
+  const which = e.target.dataset?.clear;
+  if (!which) return;
+  catFilter = ""; setPref("cat", "");
+  if (which === "products") {
+    $("q").value = ""; $("qPhoto").value = ""; setPref("hr_photo", ""); renderProducts();
+  } else {
+    $("mq").value = ""; $("mPhoto").value = ""; $("mStatus").value = "active";
+    setPref("m_photo", ""); setPref("m_status", "active"); renderManage();
+  }
+});
+
+let editing = null;   // product id, or null when creating
+// #/manage/new or #/manage/<id>: fill the product form; for an existing product also show
+// hide/unhide and delete (delete only when the server says the product was never used).
+function openEdit(id) {
+  editing = id;
+  const p = id ? products[id] : { name: "", price: "", category: "snack" };
+  showView("edit", id ? "แก้ไขสินค้า" : "เพิ่มสินค้าใหม่", "manage");
+  $("eId").textContent = id ? `รหัส ${id}` : "ระบบจะตั้งรหัสให้อัตโนมัติ";
+  $("eName").value = p.name;
+  $("ePrice").value = p.price;
+  $("eCat").value = p.category;
+  $("eMsg").className = "msg";
+  $("eSave").textContent = id ? "บันทึก" : "เพิ่มสินค้า";
+  $("eDanger").hidden = $("ePhotosRow").hidden = !id;
+  if (id) {
+    $("eStatus").textContent = p.hidden ? "สถานะ: ซ่อนอยู่ (ลูกค้าไม่เห็น)" : "สถานะ: ขายอยู่";
+    $("ePhotos").href = `#/product/${encodeURIComponent(id)}`;
+    $("eHide").textContent = p.hidden ? "👁 เลิกซ่อน (กลับมาขาย)" : "🙈 ซ่อนสินค้า";
+    const why = p.delete_blocked || [];
+    $("eDelete").disabled = why.length > 0;
+    $("eDeleteWhy").textContent = why.length
+      ? `ลบถาวรไม่ได้ เพราะ${why.join(", ")} — ใช้ "ซ่อน" แทน ประวัติและรูปจะยังอยู่ครบ`
+      : "ลบถาวรได้ เพราะสินค้านี้ยังไม่เคยถูกใช้งาน (รหัสนี้จะไม่ถูกนำกลับมาใช้อีก)";
+  }
+  $("eName").focus();
+}
+// Green/orange message under the product form.
+function editMsg(ok, text) { $("eMsg").className = ok ? "msg ok" : "msg err"; $("eMsg").textContent = text; }
+// Save the product form: PATCH an existing product, or POST a new one and go take its photos.
+$("eSave").onclick = async () => {
+  const body = { name: $("eName").value.trim(), price: Number($("ePrice").value), category: $("eCat").value };
+  if (!body.name) return editMsg(false, "กรุณาใส่ชื่อสินค้า");
+  if (!(body.price > 0)) return editMsg(false, "กรุณาใส่ราคาให้ถูกต้อง");
+  $("eSave").disabled = true;
+  try {
+    if (editing) {
+      const p = await json(`/api/staff/products/${editing}`, { method: "PATCH",
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      products[p.id] = { ...products[p.id], ...p };
+      $("title").textContent = "แก้ไขสินค้า";
+      editMsg(true, "บันทึกแล้ว");
+    } else {
+      const p = await json("/api/staff/products", { method: "POST",
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      await loadProducts();
+      // Next step for a new product is taking its photos; back from there returns to the list.
+      location.replace(`#/product/${encodeURIComponent(p.id)}`);
+    }
+  } catch (err) { if (err.message !== "auth") editMsg(false, "ไม่สำเร็จ: " + err.message); }
+  $("eSave").disabled = false;
+};
+// Toggle hidden (hidden = not shown to buyers and never guessed; photos/history kept).
+$("eHide").onclick = async () => {
+  const p = products[editing];
+  if (!p.hidden && !confirm(`ซ่อน "${p.name}"?\nลูกค้าจะไม่เห็น และระบบจะไม่ทายเป็นสินค้านี้ (รูปและประวัติยังอยู่)`)) return;
+  try {
+    await json(`/api/staff/products/${editing}`, { method: "PATCH",
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ hidden: !p.hidden }) });
+    await loadProducts();
+    openEdit(editing);
+    editMsg(true, products[editing].hidden ? "ซ่อนแล้ว" : "เลิกซ่อนแล้ว");
+  } catch (err) { if (err.message !== "auth") editMsg(false, "ไม่สำเร็จ: " + err.message); }
+};
+// Permanently delete an unused product.
+$("eDelete").onclick = async () => {
+  const p = products[editing];
+  if (!confirm(`ลบ "${p.name}" ถาวร? ย้อนกลับไม่ได้`)) return;
+  try {
+    await api(`/api/staff/products/${editing}`, { method: "DELETE" });
+    await loadProducts();
+    location.replace("#/manage");
+  } catch (err) { if (err.message !== "auth") editMsg(false, err.message); }
+};
+
+// ---------- Promotions ----------
+// Promotion list state, status labels/pill styles, weekday labels.
+let promos = [];
+const STATUS = { active: ["กำลังใช้", "live"], waiting: ["รอช่วงเวลา", "wait"], scheduled: ["ตั้งเวลาไว้", "wait"],
+                 expired: ["หมดอายุ", "off"], off: ["ปิดอยู่", "off"] };
+const DAYS = ["จ", "อ", "พ", "พฤ", "ศ", "ส", "อา"];   // 0 = Monday, as on the server
+const dt = (s) => s ? s.replace("T", " ") : "";
+
+// Human summary of what a promotion covers, e.g. "ทั้งหมวดเครื่องดื่ม + 3 สินค้า".
+function promoTargets(pr) {
+  const parts = pr.categories.map((c) => "ทั้งหมวด" + (CAT[c] || c));
+  if (pr.products.length) parts.push(pr.products.length <= 2
+    ? pr.products.map((id) => products[id]?.name || id).join(", ") : `${pr.products.length} สินค้า`);
+  return parts.join(" + ");
+}
+// Human summary of when it runs: date range · weekdays · daily time window.
+function promoWhen(pr) {
+  const parts = [];
+  if (pr.start || pr.end) parts.push(`${dt(pr.start) || "ตอนนี้"} → ${dt(pr.end) || "ไม่กำหนด"}`);
+  if (pr.days.length) parts.push("ทุกวัน " + pr.days.map((d) => DAYS[d]).join(" "));
+  if (pr.time_from) parts.push(`${pr.time_from}–${pr.time_to}`);
+  return parts.join(" · ") || "ไม่จำกัดเวลา";
+}
+
+// #/promos: load and show the promotion list.
+async function openPromos() {
+  showView("promos", "โปรโมชั่น", "promos");
+  promos = await json("/api/staff/promos");
+  renderPromos();
+}
+// Draw promotion cards (running first), filtered by status, with overlap warnings.
+function renderPromos() {
+  const st = $("prStatus").value;
+  const order = Object.keys(STATUS);
+  const list = promos.filter((p) => !st || p.status === st)
+    .sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status) || a.name.localeCompare(b.name, "th"));
+  $("prList").innerHTML = list.length ? list.map((p) => `<a class="card pcard" href="#/promo/${encodeURIComponent(p.id)}">
+      <div class="top"><b>${esc(p.name)}</b><span class="pill ${STATUS[p.status][1]}">${STATUS[p.status][0]}</span></div>
+      <div style="color:var(--accent);font-weight:600;margin-top:2px">🏷 ${esc(p.label)}</div>
+      <div class="sub">${esc(promoTargets(p))}</div>
+      <div class="sub">🕒 ${esc(promoWhen(p))}</div>
+      ${p.overlaps.length ? `<div class="warn">⚠ ทับกับ: ${p.overlaps.map(esc).join(", ")} (ลูกค้าจะได้โปรที่คุ้มกว่า)</div>` : ""}
+    </a>`).join("")
+    : `<div class="card sub empty">${promos.length ? "ไม่มีโปรสถานะนี้" : "ยังไม่มีโปรโมชั่น กด “+ เพิ่มโปร” เพื่อเริ่ม"}</div>`;
+}
+// Status filter (remembered).
+bindSelect($("prStatus"), "pr_status", null, "", renderPromos);
+
+// editor state
+let editingPromo = null, prKind = "discount", prSelected = new Set();
+$("prDays").innerHTML = DAYS.map((d, i) => `<label><input type="checkbox" value="${i}">${d}</label>`).join("");
+$("prCats").innerHTML = Object.entries(CAT).map(([c, l]) => `<label><input type="checkbox" value="${c}"> ทั้งหมด${l}</label>`).join("");
+
+// Switch the form between "discount" and "buy_get" fields.
+function setKind(k) {
+  prKind = k;
+  $("prKind").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.kind === k));
+  $("prDisc").hidden = k !== "discount";
+  $("prBG").hidden = k !== "buy_get";
+  renderPromoPreview();
+}
+$("prKind").onclick = (e) => { const k = e.target.dataset.kind; if (k) setKind(k); };
+
+// Product checklist for the promotion (search; selected ones on top).
+function renderPromoProducts() {
+  const q = $("prSearch").value.trim().toLowerCase();
+  const list = Object.values(products).filter((p) => !p.hidden && (!q || p.name.toLowerCase().includes(q) || p.id.includes(q)))
+    .sort((a, b) => (prSelected.has(b.id) - prSelected.has(a.id)) || a.id.localeCompare(b.id));   // picked ones on top
+  $("prProds").innerHTML = list.map((p) => `<label><input type="checkbox" value="${esc(p.id)}" ${prSelected.has(p.id) ? "checked" : ""}>
+      <span>${esc(p.name)}</span><span class="pp">${fmt(p.price)} ฿</span></label>`).join("") || `<div class="sub" style="padding:10px">ไม่พบ</div>`;
+  $("prSelCount").textContent = prSelected.size ? `(เลือกแล้ว ${prSelected.size})` : "";
+}
+// Form inputs: search, ticking products/categories and changing values all refresh the preview.
+$("prSearch").addEventListener("input", renderPromoProducts);
+$("prProds").addEventListener("change", (e) => {
+  if (e.target.checked) prSelected.add(e.target.value); else prSelected.delete(e.target.value);
+  $("prSelCount").textContent = prSelected.size ? `(เลือกแล้ว ${prSelected.size})` : "";
+  renderPromoPreview();
+});
+["prValue", "prDType", "prBuy", "prGet"].forEach((id) => $(id).addEventListener("input", renderPromoPreview));
+$("prCats").addEventListener("change", renderPromoPreview);
+
+// "Coke 8฿ → 6฿ (ลด 2฿, -25%)" for the first product the promo covers
+function renderPromoPreview() {
+  const cats = [...$("prCats").querySelectorAll("input:checked")].map((i) => i.value);
+  const target = [...prSelected].map((id) => products[id]).find(Boolean)
+    || Object.values(products).find((p) => !p.hidden && cats.includes(p.category));
+  let text = "";
+  if (target && prKind === "discount") {
+    const v = Number($("prValue").value);
+    if (v > 0) {
+      const saved = Math.min(target.price, $("prDType").value === "amount" ? v : target.price * Math.min(v, 100) / 100);
+      const pct = Math.round(100 * saved / target.price);
+      text = `ตัวอย่าง: ${target.name} ${fmt(target.price)}฿ → ${fmt(+(target.price - saved).toFixed(2))}฿ (ลด ${fmt(+saved.toFixed(2))}฿, -${pct}%)`;
+    }
+  } else if (target && prKind === "buy_get") {
+    const b = Number($("prBuy").value), g = Number($("prGet").value);
+    if (b > 0 && g > 0) {
+      const pct = Math.round(100 * g / (b + g));
+      text = `ตัวอย่าง: ${target.name} ${b + g} ชิ้น จ่าย ${fmt(target.price * b)}฿ แทน ${fmt(target.price * (b + g))}฿ (ลด ${fmt(target.price * g)}฿, -${pct}%)`;
+    }
+  }
+  $("prPreview").hidden = !text;
+  $("prPreview").textContent = text;
+}
+
+// #/promo/new or #/promo/<id>: fill the promotion form (defaults for a new one).
+async function openPromo(id) {
+  if (!promos.length) promos = await json("/api/staff/promos");
+  const pr = id ? promos.find((p) => p.id === id) : null;
+  if (id && !pr) { location.replace("#/promos"); return; }
+  editingPromo = id;
+  showView("promo", id ? "แก้ไขโปร" : "เพิ่มโปร", "promos");
+  const v = pr || { name: "", kind: "discount", discount_type: "amount", value: "", buy: 1, get: 1, products: [], categories: [],
+                    start: "", end: "", days: [], time_from: "", time_to: "", enabled: true };
+  $("prName").value = v.name;
+  $("prValue").value = v.value ?? "";
+  $("prDType").value = v.discount_type || "amount";
+  $("prBuy").value = v.buy ?? 1; $("prGet").value = v.get ?? 1;
+  prSelected = new Set(v.products);
+  $("prCats").querySelectorAll("input").forEach((i) => i.checked = v.categories.includes(i.value));
+  $("prDays").querySelectorAll("input").forEach((i) => i.checked = v.days.includes(Number(i.value)));
+  $("prStart").value = v.start || ""; $("prEnd").value = v.end || "";
+  $("prFrom").value = v.time_from || ""; $("prTo").value = v.time_to || "";
+  $("prEnabled").checked = v.enabled;
+  $("prSearch").value = "";
+  $("prMsg").className = "msg";
+  $("prDanger").hidden = !id;
+  $("prSave").textContent = id ? "บันทึก" : "สร้างโปร";
+  setKind(v.kind);
+  renderPromoProducts();
+}
+
+// Green/orange message under the promotion form.
+function promoMsg(ok, t) { $("prMsg").className = ok ? "msg ok" : "msg err"; $("prMsg").textContent = t; }
+// Save the promotion (POST new / PUT existing). The server validates and returns status + overlaps.
+$("prSave").onclick = async () => {
+  const body = {
+    name: $("prName").value.trim(), kind: prKind,
+    discount_type: prKind === "discount" ? $("prDType").value : null,
+    value: prKind === "discount" ? Number($("prValue").value) || null : null,
+    buy: prKind === "buy_get" ? Number($("prBuy").value) || null : null,
+    get: prKind === "buy_get" ? Number($("prGet").value) || null : null,
+    products: [...prSelected],
+    categories: [...$("prCats").querySelectorAll("input:checked")].map((i) => i.value),
+    start: $("prStart").value || null, end: $("prEnd").value || null,
+    days: [...$("prDays").querySelectorAll("input:checked")].map((i) => Number(i.value)),
+    time_from: $("prFrom").value || null, time_to: $("prTo").value || null,
+    enabled: $("prEnabled").checked,
+  };
+  if (!body.name) return promoMsg(false, "ใส่ชื่อโปร");
+  $("prSave").disabled = true;
+  try {
+    const url = editingPromo ? `/api/staff/promos/${encodeURIComponent(editingPromo)}` : "/api/staff/promos";
+    const saved = await json(url, { method: editingPromo ? "PUT" : "POST",
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    promos = await json("/api/staff/promos");
+    if (!editingPromo) { location.replace("#/promos"); return; }
+    promoMsg(true, `บันทึกแล้ว · สถานะ: ${STATUS[saved.status][0]}` +
+      (saved.overlaps.length ? ` · ⚠ ทับกับ ${saved.overlaps.join(", ")}` : ""));
+  } catch (err) { if (err.message !== "auth") promoMsg(false, err.message); }
+  $("prSave").disabled = false;
+};
+// Delete the promotion being edited.
+$("prDelete").onclick = async () => {
+  if (!confirm("ลบโปรนี้?")) return;
+  try {
+    await api(`/api/staff/promos/${encodeURIComponent(editingPromo)}`, { method: "DELETE" });
+    promos = await json("/api/staff/promos");
+    location.replace("#/promos");
+  } catch (err) { if (err.message !== "auth") promoMsg(false, err.message); }
+};
+
+// Start: open the screen named in the URL (asks for the PIN first if needed).
+route();
+</script>
+</body>
+</html>

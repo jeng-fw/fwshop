@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+data/gallery.npz
+data/scans/
+data/refs/
+data/pending/
+data/logs/
+data/backup_*/
+# edited live from the staff page — not source code
+data/catalog.csv
+data/promotions.json
+data/retired_ids.txt
