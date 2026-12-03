@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>FWSHOP คิดเงิน</title>
+<title>FWSHOP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Bai+Jamjuree:wght@500;600;700&family=IBM+Plex+Sans+Thai:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
@@ -69,7 +69,13 @@
   .row.unsure .choose { border-color: var(--warn); color: var(--muted); }
   .sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
   .price { font-weight: 700; text-align: right; white-space: nowrap; }
-  .del { border: 0; background: none; color: var(--muted); font-size: 13px; cursor: pointer; padding: 2px 0 0; }
+  .del { border: 0; background: none; color: var(--muted); cursor: pointer; padding: 6px; margin-top: 2px; border-radius: 10px; line-height: 0; }
+  .del svg { width: 20px; height: 20px; }
+  .bulk { display: block; margin: 0 0 10px auto; border: 1px solid var(--warn); background: var(--warn-bg); color: var(--ink);
+          border-radius: 999px; padding: 8px 16px; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+  .bulk[hidden] { display: none; }
+  .sheet .yes.danger { background: var(--accent); color: var(--accent-ink); }
+  .del:hover { color: var(--accent); background: var(--muted-bg); }
   /* Promotion badge, struck-through original price, savings text. */
   .promo { display: inline-block; margin-top: 3px; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 700;
            background: #fdecef; color: var(--accent); }
@@ -153,6 +159,8 @@
   .sheet .noimg { height: 140px; display: grid; place-items: center; color: var(--muted); background: #fafafa; border-radius: 12px; }
   .sheet .pname { font-size: 18px; font-weight: 700; margin: 12px 0 2px; }
   .sheet .pprice { font-size: 26px; font-weight: 700; color: var(--accent); margin-bottom: 14px; }
+  .sheet .promolist { list-style: none; margin: 10px 0; padding: 0; display: grid; gap: 8px; text-align: left; }
+  .sheet .promolist li { background: var(--muted-bg); border-radius: 12px; padding: 10px 12px; }
   .sheet .acts { display: flex; gap: 8px; }
   .sheet .acts button { flex: 1; border-radius: 12px; padding: 14px; font: inherit; font-weight: 700; cursor: pointer; }
   .sheet .yes { border: 0; background: var(--ink); color: #fff; }
@@ -173,7 +181,7 @@
 <header>
   <div class="hbar">
     <div class="logo" aria-hidden="true">FW</div>
-    <div><h1>FWSHOP คิดเงิน</h1><small id="status">กำลังโหลด…</small></div>
+    <div><h1>FWSHOP</h1><small id="status">กำลังโหลด…</small></div>
   </div>
   <!-- Tabs: hash routes #scan and #prices (see showView) -->
   <nav class="tabs" id="tabs">
@@ -195,6 +203,7 @@
   <div class="busy" id="busy">กำลังดูว่ามีอะไรบ้าง…</div>
   <div class="note" id="note"></div>
   <div class="stage" id="stage"><img id="photo" alt="รูปที่ถ่าย"></div>
+  <button class="bulk" id="bulk" hidden></button>
   <div class="list" id="list"></div>
 
   <!-- Add a product by typing its name -->
@@ -249,6 +258,30 @@
     <div class="acts">
       <button class="no" id="pickNo">ไม่ใช่ เลือกใหม่</button>
       <button class="yes" id="pickYes">ใช่ ยืนยัน</button>
+    </div>
+  </div>
+</div>
+<!-- Generic yes/no popup used by ask() -->
+<div class="modal" id="ask" role="dialog" aria-modal="true" aria-labelledby="askTitle">
+  <div class="sheet">
+    <div class="pname" id="askTitle"></div>
+    <div class="q" id="askText"></div>
+    <div class="acts">
+      <button class="no" id="askNo">ไม่ลบ</button>
+      <button class="yes danger" id="askYes">ลบ</button>
+    </div>
+  </div>
+</div>
+<!-- Promotion notice shown before the final amount (only when a promotion was applied) -->
+<div class="modal" id="promoNote" role="dialog" aria-modal="true" aria-labelledby="promoTitle">
+  <div class="sheet">
+    <div class="pname" id="promoTitle">🏷 ตะกร้านี้ได้โปรโมชั่น</div>
+    <ul class="promolist" id="promoList"></ul>
+    <div class="save" id="promoSave"></div>
+    <div class="pprice" id="promoTotal"></div>
+    <div class="acts">
+      <button class="no" id="promoBack">กลับไปแก้</button>
+      <button class="yes" id="promoOk">รับทราบ ดูยอดจ่าย</button>
     </div>
   </div>
 </div>
@@ -461,7 +494,8 @@ $("chList").addEventListener("click", async (e) => {
 
 // Row badge icons: camera = found in the photo, hand = added by hand.
 const ICON_CAMERA = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>`;
-const ICON_HAND = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11V5.5a1.5 1.5 0 0 1 3 0V11m0-2.5a1.5 1.5 0 0 1 3 0V11m0-1.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-.5a6 6 0 0 1-4.8-2.4L4.3 15a1.5 1.5 0 0 1 2.3-1.9L9 15.5"/></svg>`;
+const ICON_TRASH = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2m-9 0 1 14h8l1-14M10 11v5m4-5v5"/></svg>`;
+const ICON_HAND =`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11V5.5a1.5 1.5 0 0 1 3 0V11m0-2.5a1.5 1.5 0 0 1 3 0V11m0-1.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-.5a6 6 0 0 1-4.8-2.4L4.3 15a1.5 1.5 0 0 1 2.3-1.9L9 15.5"/></svg>`;
 
 // Add a product by hand; picking the same product again just bumps its quantity.
 function addManual(id) {
@@ -474,7 +508,7 @@ function addManual(id) {
 // ---------- promotions ----------
 // Prices with promotions come from the server (/api/quote) so there is one source of truth.
 // Until the answer arrives, rows show full prices.
-let quote = null, quoteSig = "", quoteTimer = null;
+let quote = null, quoteSig = "", quoteItems = [], quoteTimer = null;   // quoteItems = basket the quote was for
 // "ลด 2฿ (-25%)" — savings are always shown in both baht and percent.
 const savingText = (saved, percent) => `ลด ${fmt(saved)}฿ (-${percent}%)`;
 // Badge texts for a product's current offer, e.g. ["🏷 ลด 2฿ (-25%)", "🏷 ซื้อ 1 แถม 1"].
@@ -500,7 +534,7 @@ function requestQuote(sig) {
       if (!res.ok) return;
       const q = await res.json();
       if (sig !== JSON.stringify(basketItems())) return;   // basket changed meanwhile; a newer request is coming
-      quote = q; quoteSig = sig;
+      quote = q; quoteSig = sig; quoteItems = JSON.parse(sig);
       render();
     } catch {}
   }, 120);
@@ -532,7 +566,7 @@ function render() {
   const sig = JSON.stringify(basketItems());
   const fresh = quote && quoteSig === sig;
   if (!fresh) requestQuote(sig);
-  let n = 0;
+  let n = 0, shown = 0, savedShown = 0;   // sums of the row prices / savings actually drawn below
   $("list").innerHTML = rows.map((r) => {
     const badge = r.box
       ? `<div class="num" title="เจอในรูป กรอบที่ ${n + 1}">${ICON_CAMERA}<span>${++n}</span></div>`
@@ -544,8 +578,12 @@ function render() {
     const thumb = thumbHtml(p);
     const sim = r.candidates?.find((c) => c.id === r.productId)?.similarity;
     const sub = r.manual ? "เพิ่มเอง" : (r.productId !== r.original ? "แก้ไขแล้ว" : (sim != null ? `มั่นใจ ${Math.round(sim * 100)}%` : ""));
-    const ln = fresh ? quote.lines.find((l) => l.key === r.key && l.id === r.productId) : null;
+    // While a new quote is on its way, keep showing the old discounted price of rows that haven't
+    // changed (same product and qty) so the discount doesn't vanish and pop back in.
+    const same = fresh || quoteItems.some((q) => q.key === r.key && q.id === r.productId && q.qty === qty);
+    const ln = quote && same ? quote.lines.find((l) => l.key === r.key && l.id === r.productId) : null;
     const lineTotal = ln ? ln.total : (p ? p.price * qty : 0);
+    shown += lineTotal; savedShown += ln ? ln.discount : 0;
     const promoTag = ln?.promos.length
       ? `<div class="promo">🏷 ${ln.promos.map((x) => esc(x.label)).join(" · ")}${ln.discount > 0 ? ` · ${savingText(ln.discount, ln.percent)}` : ""}</div>` : "";
     return `<div class="${cls}">
@@ -562,15 +600,17 @@ function render() {
           <span>${qty}</span>
           <button data-qty="1" data-key="${r.key}" aria-label="เพิ่มจำนวน" ${qty >= 99 ? "disabled" : ""}>+</button>
         </div>` : ""}
-        <button class="del" data-del="${r.key}">ลบ</button>
+        <button class="del" data-del="${r.key}" aria-label="ลบรายการ" title="ลบรายการ">${ICON_TRASH}</button>
       </div>
     </div>`;
   }).join("");
 
+  const nUnsure = rows.filter((r) => !r.productId).length;
+  $("bulk").hidden = nUnsure < 2;   // one orange row has its own delete button
+  $("bulk").textContent = `🗑 ลบที่ไม่แน่ใจทั้งหมด (${nUnsure})`;
   const valid = rows.filter((r) => catalog[r.productId]);
-  const full = valid.reduce((s, r) => s + catalog[r.productId].price * (r.qty || 1), 0);
-  const total = fresh ? quote.total : full;
-  const saved = fresh ? quote.discount : 0;
+  const total = fresh ? quote.total : shown;
+  const saved = fresh ? quote.discount : savedShown;
   const pieces = valid.reduce((s, r) => s + (r.qty || 1), 0);
   $("total").textContent = fmt(total);
   $("count").innerHTML = `${pieces} ชิ้น` + (valid.length < rows.length ? ` · ยังไม่ได้เลือก ${rows.length - valid.length}` : "") +
@@ -616,7 +656,7 @@ document.addEventListener("keydown", (e) => {   // Esc closes the top-most popup
 $("pickImg").onerror = () => { $("pickImg").style.display = "none"; $("pickNoImg").style.display = "grid"; };
 
 // Basket row buttons: open the chooser, quantity −/+ and delete (deleted photo rows are remembered as false detections).
-$("list").addEventListener("click", (e) => {
+$("list").addEventListener("click", async (e) => {
   const cb = e.target.closest("[data-choose]");
   if (cb) { openChooser(Number(cb.dataset.choose)); return; }
   const qb = e.target.closest("[data-qty]");
@@ -625,13 +665,36 @@ $("list").addEventListener("click", (e) => {
     if (r) { r.qty = Math.max(1, Math.min(99, (r.qty || 1) + Number(qb.dataset.qty))); render(); }
     return;
   }
-  const key = Number(e.target.dataset.del);
-  if (key) {
-    const r = rows.find((x) => x.key === key);
-    if (r?.box) removed.push(r);
-    rows = rows.filter((x) => x.key !== key); render();
-  }
+  const key = Number(e.target.closest("[data-del]")?.dataset.del);
+  const r = key && rows.find((x) => x.key === key);
+  if (!r) return;
+  // A row the system was sure about asks first; unsure / hand-added rows go straight away.
+  const sure = r.box && r.productId;
+  if (sure && !(await ask("ลบรายการนี้?", `${catalog[r.productId]?.name || "สินค้า"} ที่ระบบเจอในรูป`))) return;
+  removeRows([r]);
 });
+// Drop rows from the basket; rows found in the photo are remembered as false detections.
+function removeRows(list) {
+  for (const r of list) if (r.box) removed.push(r);
+  rows = rows.filter((x) => !list.includes(x)); render();
+}
+// "ลบที่ไม่แน่ใจทั้งหมด": remove every orange row at once, after asking.
+$("bulk").onclick = async () => {
+  const unsure = rows.filter((r) => !r.productId);
+  if (unsure.length && await ask(`ลบที่ไม่แน่ใจทั้งหมด ${unsure.length} รายการ?`, "รายการสีส้มที่ยังไม่ได้เลือกสินค้าจะถูกลบออก")) removeRows(unsure);
+};
+// Yes/no popup (red "ลบ" button). Resolves true on yes, false on no / outside tap / Esc.
+let askResolve = null;
+function ask(title, text) {
+  $("askTitle").textContent = title; $("askText").textContent = text;
+  $("ask").classList.add("open"); $("askNo").focus();
+  return new Promise((res) => { askResolve = res; });
+}
+function closeAsk(ok) { $("ask").classList.remove("open"); if (askResolve) { askResolve(ok); askResolve = null; } }
+$("askYes").onclick = () => closeAsk(true);
+$("askNo").onclick = () => closeAsk(false);
+$("ask").addEventListener("click", (e) => { if (e.target === $("ask")) closeAsk(false); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && askResolve) closeAsk(false); });
 
 // Manual-add search box: show up to 12 products whose name matches.
 $("search").addEventListener("input", () => {
@@ -729,7 +792,28 @@ $("plist").addEventListener("click", async (e) => {
 });
 
 // "ยืนยันยอด": send corrections and the log (fire-and-forget), then show the final amount.
+// Before showing the amount to pay, tell the buyer which promotions were applied (if any).
 $("confirm").addEventListener("click", async () => {
+  const sig = JSON.stringify(basketItems());
+  if (!(quote && quoteSig === sig)) {   // price is still being refreshed: get the real quote first
+    try {
+      const res = await fetch("/api/quote", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items: JSON.parse(sig) }) });
+      if (res.ok) { quote = await res.json(); quoteSig = sig; quoteItems = JSON.parse(sig); render(); }
+    } catch {}
+  }
+  const used = quote && quoteSig === sig ? new Map(quote.lines.flatMap((l) => l.promos).map((x) => [x.id, x])) : new Map();
+  if (!used.size) return finishCheckout();
+  $("promoList").innerHTML = [...used.values()].map((x) => `<li><b>${esc(x.name)}</b><br><span class="sub">${esc(x.label)}</span></li>`).join("");
+  $("promoSave").textContent = quote.discount > 0 ? `ประหยัดไปทั้งหมด ${fmt(quote.discount)} ฿` : "";
+  $("promoTotal").textContent = fmt(quote.total) + " ฿";
+  $("promoNote").classList.add("open");
+});
+$("promoBack").onclick = () => $("promoNote").classList.remove("open");
+$("promoOk").onclick = () => { $("promoNote").classList.remove("open"); finishCheckout(); };
+$("promoNote").addEventListener("click", (e) => { if (e.target === $("promoNote")) $("promoNote").classList.remove("open"); });
+
+// Send corrections and the log (fire-and-forget), then show the final amount.
+function finishCheckout() {
   const total = $("total").textContent;
   // Items the buyer actively corrected go to the admin review queue (not straight into the
   // model). Untouched items are skipped so a hurried "confirm" can't teach a mistake.
@@ -760,7 +844,7 @@ $("confirm").addEventListener("click", async () => {
   $("tabs").style.display = "none";
   $("doneTotal").textContent = total + " ฿";
   $("done").style.display = "block";
-});
+}
 
 // Start: load products, then open the view named in the URL.
 loadCatalog().then(showView);

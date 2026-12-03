@@ -910,11 +910,11 @@ $("prSave").onclick = async () => {
     const saved = await json(url, { method: editingPromo ? "PUT" : "POST",
       headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     promos = await json("/api/staff/promos");
-    if (!editingPromo) { location.replace("#/promos"); return; }
-    promoMsg(true, `บันทึกแล้ว · สถานะ: ${STATUS[saved.status][0]}` +
+    if (!editingPromo) location.replace("#/promos");
+    else promoMsg(true, `บันทึกแล้ว · สถานะ: ${STATUS[saved.status][0]}` +
       (saved.overlaps.length ? ` · ⚠ ทับกับ ${saved.overlaps.join(", ")}` : ""));
   } catch (err) { if (err.message !== "auth") promoMsg(false, err.message); }
-  $("prSave").disabled = false;
+  finally { $("prSave").disabled = false; }   // also after a create, or the next new promo can't be saved
 };
 // Delete the promotion being edited.
 $("prDelete").onclick = async () => {
