@@ -222,6 +222,16 @@
           <button class="btn ghost" id="eDelete" style="color:var(--accent)">ลบถาวร</button>
         </div>
         <p class="sub" id="eDeleteWhy"></p>
+        <!-- Typed confirmation for permanent delete (shown after pressing "ลบถาวร") -->
+        <div class="card" id="eConfirm" hidden style="border-color:var(--accent);margin-top:8px">
+          <div style="font-weight:700;color:var(--accent)">ลบ "<span id="eConfirmName"></span>" ถาวร — ย้อนกลับไม่ได้</div>
+          <label class="f" for="eConfirmText">พิมพ์ <b>ยืนยันที่จะลบ</b> หรือ <b>delete</b> เพื่อยืนยัน</label>
+          <input id="eConfirmText" type="text" autocomplete="off" autocapitalize="off" spellcheck="false">
+          <div class="row2">
+            <button class="btn ghost" id="eConfirmCancel">ยกเลิก</button>
+            <button class="btn red" id="eConfirmGo" disabled>ลบถาวร</button>
+          </div>
+        </div>
       </div>
     </div>
   </section>
@@ -647,6 +657,9 @@ function openEdit(id) {
   $("eMsg").className = "msg";
   $("eSave").textContent = id ? "บันทึก" : "เพิ่มสินค้า";
   $("eDanger").hidden = $("ePhotosRow").hidden = !id;
+  $("eConfirm").hidden = true;          // typed-confirmation box starts closed
+  $("eConfirmText").value = "";
+  $("eConfirmGo").disabled = true;
   if (id) {
     $("eStatus").textContent = p.hidden ? "สถานะ: ซ่อนอยู่ (ลูกค้าไม่เห็น)" : "สถานะ: ขายอยู่";
     $("ePhotos").href = `#/product/${encodeURIComponent(id)}`;
@@ -697,14 +710,32 @@ $("eHide").onclick = async () => {
   } catch (err) { if (err.message !== "auth") editMsg(false, "ไม่สำเร็จ: " + err.message); }
 };
 // Permanently delete an unused product.
-$("eDelete").onclick = async () => {
-  const p = products[editing];
-  if (!confirm(`ลบ "${p.name}" ถาวร? ย้อนกลับไม่ได้`)) return;
+// "ลบถาวร": open the typed-confirmation box instead of deleting right away.
+$("eDelete").onclick = () => {
+  $("eConfirmName").textContent = products[editing].name;
+  $("eConfirmText").value = "";
+  $("eConfirmGo").disabled = true;
+  $("eConfirm").hidden = false;
+  $("eConfirmText").focus();
+};
+// Delete unlocks only when the typed text is exactly one of the confirmation phrases.
+const DELETE_WORDS = ["ยืนยันที่จะลบ", "delete"];
+const deleteTyped = () => DELETE_WORDS.includes($("eConfirmText").value.trim().toLowerCase());
+$("eConfirmText").addEventListener("input", () => { $("eConfirmGo").disabled = !deleteTyped(); });
+$("eConfirmText").addEventListener("keydown", (e) => { if (e.key === "Enter" && deleteTyped()) $("eConfirmGo").click(); });
+$("eConfirmCancel").onclick = () => { $("eConfirm").hidden = true; };
+// Confirmed: delete on the server, then back to the product list.
+$("eConfirmGo").onclick = async () => {
+  if (!deleteTyped()) return;
+  $("eConfirmGo").disabled = true;
   try {
     await api(`/api/staff/products/${editing}`, { method: "DELETE" });
     await loadProducts();
     location.replace("#/manage");
-  } catch (err) { if (err.message !== "auth") editMsg(false, err.message); }
+  } catch (err) {
+    if (err.message !== "auth") editMsg(false, err.message);
+    $("eConfirmGo").disabled = !deleteTyped();   // allow another try
+  }
 };
 
 // ---------- Promotions ----------
