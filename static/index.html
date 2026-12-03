@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>FWSHOP</title>
+<title>FitJai</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Bai+Jamjuree:wght@500;600;700&family=IBM+Plex+Sans+Thai:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
@@ -180,8 +180,8 @@
 <!-- Header: logo, page title + catalog status (filled by loadCatalog), and the view tabs -->
 <header>
   <div class="hbar">
-    <div class="logo" aria-hidden="true">FW</div>
-    <div><h1>FWSHOP</h1><small id="status">กำลังโหลด…</small></div>
+    <div class="logo" aria-hidden="true">FJ</div>
+    <div><h1>FitJai</h1><small id="status">ร้านค้าสวัสดิการพนักงาน</small></div>
   </div>
   <!-- Tabs: hash routes #scan and #prices (see showView) -->
   <nav class="tabs" id="tabs">
@@ -297,7 +297,7 @@
 
 <script>
 /*
- * FWSHOP buyer page — a price-lookup aid for the office snack cabinet (payment happens separately).
+ * FitJai buyer page — a price-lookup aid for the office snack cabinet (payment happens separately).
  *
  * Views (hash routes, see showView):
  *   #scan    photo → /api/scan finds items → buyer fixes/confirms the list → total to pay
@@ -338,15 +338,15 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
 
 // Fetch products (with offers) into `catalog` and show a status line in the header.
 async function loadCatalog() {
-  try {
+  // try {
     const res = await fetch("/api/catalog");
     const list = await res.json();
     catalog = Object.fromEntries(list.map((p) => [p.id, p]));
-    const withRefs = list.filter((p) => p.has_refs).length;
-    $("status").textContent = `${list.length} สินค้า · มีรูปอ้างอิง ${withRefs}`;
-  } catch {
-    $("status").textContent = "เชื่อมต่อเซิร์ฟเวอร์ไม่ได้";
-  }
+  //   const withRefs = list.filter((p) => p.has_refs).length;
+  //   $("status").textContent = `${list.length} สินค้า · มีรูปอ้างอิง ${withRefs}`;
+  // } catch {
+  //   $("status").textContent = "เชื่อมต่อเซิร์ฟเวอร์ไม่ได้";
+  // }
 }
 
 // Buyer took/chose a photo: preview it, send it to /api/scan, turn each detection into a basket row.

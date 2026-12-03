@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>FWSHOP Staff</title>
+<title>FitJai Staff</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Bai+Jamjuree:wght@500;600;700&family=IBM+Plex+Sans+Thai:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
@@ -158,8 +158,8 @@
 <header>
   <div class="bar">
     <button class="backbtn" id="back" hidden>← กลับ</button>
-    <div class="logo" aria-hidden="true">FW</div>
-    <h1 id="title">FWSHOP Staff</h1>
+    <div class="logo" aria-hidden="true">FJ</div>
+    <h1 id="title">FitJai Staff</h1>
   </div>
   <nav class="tabs" id="tabs" hidden>
     <a href="#/products" data-tab="products">📷 ถ่ายรูป</a>
@@ -351,7 +351,7 @@
 
 <script>
 /*
- * FWSHOP staff page — for HR (reference photos) and the admin (review, products, promotions).
+ * FitJai staff page — for HR (reference photos) and the admin (review, products, promotions).
  * Every /api/staff/* call sends the PIN in the X-Staff-Pin header (or works only on the server PC
  * when no PIN is configured).
  *
@@ -426,7 +426,7 @@ function showView(view, title, tab) {
 }
 // PIN screen; shows the error only if a PIN was already tried.
 function showLogin(detail) {
-  showView("login", "FWSHOP Staff");
+  showView("login", "FitJai Staff");
   if (detail && PIN) { $("pinMsg").className = "msg err"; $("pinMsg").textContent = detail === "wrong PIN" ? "PIN ไม่ถูกต้อง" : detail; }
 }
 // PIN entered: remember it and retry the current route.
