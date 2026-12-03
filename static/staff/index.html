@@ -91,6 +91,25 @@
   .review { display: grid; grid-template-columns: 120px 1fr; gap: 12px; margin-bottom: 10px; }
   .review img { width: 120px; height: 120px; object-fit: contain; background: #fafafa; border-radius: 8px; border: 1px solid var(--line); }
   .review .acts { display: flex; gap: 8px; margin-top: 8px; }
+  /* "Approve as" button in a review card: shows the chosen product, opens the card-grid picker. */
+  .pickbtn { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; font: inherit; cursor: pointer; color: var(--ink);
+             background: var(--card); border: 1px solid var(--edge, var(--line)); border-radius: 14px; padding: 6px 10px 6px 6px; }
+  .pickbtn:hover { border-color: var(--muted); }
+  .review .pickbtn .thumb { width: 44px; height: 44px; flex: none; }   /* beats the big crop-image rule above */
+  .pickbtn .nm { flex: 1; min-width: 0; font-size: 14px; font-weight: 600; line-height: 1.3; }
+  .pickbtn .nm small { display: block; font-weight: 400; color: var(--muted); }
+  .pickbtn .chg { color: var(--accent); font-size: 13px; font-weight: 600; white-space: nowrap; }
+  /* Product picker popup (review page): category chips, search, card grid. */
+  .modal { position: fixed; inset: 0; z-index: 30; background: rgba(0,0,0,.5); display: none; align-items: center; justify-content: center; padding: 16px; }
+  .modal.open { display: flex; }
+  .sheet { background: var(--card); border-radius: 24px; width: 100%; max-width: 560px; max-height: 88vh; padding: 16px;
+           display: flex; flex-direction: column; gap: 10px; }
+  .sheet > * { flex: none; }
+  .sheet .chhead { display: flex; justify-content: space-between; align-items: center; font-weight: 700; }
+  .sheet .chhead button { border: 0; background: var(--muted-bg); border-radius: 50%; width: 32px; height: 32px; font-size: 16px; cursor: pointer; color: var(--ink); }
+  .sheet .chips { margin: 0; }
+  .sheet .cgrid { margin-top: 0; overflow-y: auto; flex: 1 1 auto; min-height: 0; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
+  .ccard.cur { border: 2px solid var(--accent); padding: 7px; }
   /* Inline success/error messages; edit-form extras (danger zone, link row). */
   .msg { padding: 10px 12px; border-radius: 10px; font-size: 14px; margin: 10px 0; display: none; }
   .msg.ok { background: var(--ok-bg); color: var(--ok); display: block; }
@@ -313,6 +332,15 @@
     </div>
   </section>
 </main>
+<!-- Product picker for the review page (card grid) -->
+<div class="modal" id="picker" role="dialog" aria-modal="true" aria-labelledby="pkTitle">
+  <div class="sheet">
+    <div class="chhead"><span id="pkTitle">เลือกสินค้าที่จะใช้</span><button id="pkClose" aria-label="ปิด">✕</button></div>
+    <div class="chips" id="pkChips"></div>
+    <input id="pkSearch" type="search" placeholder="ค้นหาชื่อหรือรหัสสินค้า" autocomplete="off">
+    <div class="cgrid" id="pkGrid"></div>
+  </div>
+</div>
 
 <script>
 /*
@@ -422,7 +450,7 @@ async function route() {
 // ---------- HR ----------
 // One product card (photo, id · category, name, price, optional status pill) linking to `href`.
 function prodCard(p, href, pill = "") {
-  return `<a class="ccard ${p.hidden ? "hidden" : ""}" href="${href}">
+  return `<a class="ccard ${p.hidden ? "hidden" : ""}" href="${href}" data-id="${esc(p.id)}">
     <img class="thumb" src="/api/refimg/${esc(p.id)}" alt="" loading="lazy" decoding="async" onerror="this.style.visibility='hidden'">
     <div class="ccat">${esc(p.id)} · ${CAT[p.category] || esc(p.category)}</div>
     <div class="cname">${esc(p.name)}</div>
@@ -567,11 +595,44 @@ async function refreshPendingCount() {
     $("pcount").textContent = n; $("pcount").hidden = n === 0;
   } catch {}
 }
-// <option>s for the review card's product select (hidden products only if already selected).
-function productOptions(selected) {
-  return Object.values(products).filter((p) => !p.hidden || p.id === selected).map((p) =>
-    `<option value="${esc(p.id)}" ${p.id === selected ? "selected" : ""}>${esc(p.name)} · ${fmt(p.price)}฿</option>`).join("");
+// Inside a review card's product button: photo, name · price, "เปลี่ยน".
+function pickBtnHtml(pid) {
+  const p = products[pid];
+  return `<img class="thumb" src="/api/refimg/${esc(pid)}" alt="" onerror="this.style.visibility='hidden'">
+    <span class="nm">${esc(p ? p.name : pid)}<small>${p ? fmt(p.price) + " ฿" : ""}</small></span><span class="chg">เปลี่ยน ›</span>`;
 }
+// Product picker popup: card grid with category chips + search. Choosing one sets the review card's product.
+let pickCard = null, pickCat = "";
+function openPicker(card) {
+  pickCard = card; pickCat = ""; $("pkSearch").value = "";
+  $("picker").classList.add("open");
+  renderPicker();
+  $("pkSearch").focus();
+}
+function closePicker() { $("picker").classList.remove("open"); pickCard = null; }
+// Draw chips and the grid (hidden products only if already chosen; the chosen one is outlined).
+function renderPicker() {
+  const cur = pickCard.dataset.pid, q = $("pkSearch").value.trim().toLowerCase();
+  $("pkChips").innerHTML = [["", "ทั้งหมด"], ...Object.entries(CAT)].map(([c, l]) =>
+    `<button data-cat="${c}" class="${c === pickCat ? "on" : ""}" aria-pressed="${c === pickCat}">${l}</button>`).join("");
+  const list = Object.values(products).filter((p) => (!p.hidden || p.id === cur) && (!pickCat || p.category === pickCat)
+    && (!q || p.name.toLowerCase().includes(q) || p.id.includes(q))).sort((a, b) => a.id.localeCompare(b.id));
+  $("pkGrid").innerHTML = list.length ? list.map((p) => prodCard(p, "#").replace('class="ccard', `class="ccard ${p.id === cur ? "cur" : ""}`)).join("")
+    : `<div class="sub empty">ไม่พบสินค้า</div>`;
+}
+$("pkChips").onclick = (e) => { const b = e.target.closest("button"); if (b) { pickCat = b.dataset.cat; renderPicker(); } };
+$("pkSearch").addEventListener("input", renderPicker);
+$("pkGrid").addEventListener("click", (e) => {
+  e.preventDefault();
+  const c = e.target.closest(".ccard");
+  if (!c || !pickCard) return;
+  pickCard.dataset.pid = c.dataset.id;
+  pickCard.querySelector(".pickbtn").innerHTML = pickBtnHtml(c.dataset.id);
+  closePicker();
+});
+$("pkClose").onclick = closePicker;
+$("picker").addEventListener("click", (e) => { if (e.target === $("picker")) closePicker(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && pickCard) closePicker(); });
 // #/review: list buyer corrections (filter: wrong guess vs unsure; sort by time) with approve/reject.
 async function openReview() {
   showView("review", "ตรวจ label", "review");
@@ -584,13 +645,13 @@ async function openReview() {
     .sort((a, b) => ($("rSort").value === "new" ? -1 : 1) * a.time.localeCompare(b.time));
   if (!items.length) { $("pending").innerHTML = `<div class="card sub empty">ไม่มีรายการประเภทนี้ (ทั้งหมด ${all.length})</div>`; return; }
   const name = (id) => id ? esc(products[id]?.name || id) : "ไม่แน่ใจ (ให้ลูกค้าเลือก)";
-  $("pending").innerHTML = items.map((m) => `<div class="card review" data-id="${m.id}">
+  $("pending").innerHTML = items.map((m) => `<div class="card review" data-id="${m.id}" data-pid="${esc(m.proposed)}">
       <img alt="">
       <div>
         <div class="sub">${esc(m.time.replace("T", " "))}</div>
         <div class="sub">ระบบทาย: ${name(m.predicted)}</div>
         <div style="margin:4px 0">ลูกค้าเลือก: <b>${name(m.proposed)}</b></div>
-        <select>${productOptions(m.proposed)}</select>
+        <button class="pickbtn" data-pick title="เลือกสินค้าที่จะใช้">${pickBtnHtml(m.proposed)}</button>
         <div class="acts"><button class="btn" data-act="approve">✓ ใช้</button>
           <button class="btn ghost" data-act="reject">✕ ทิ้ง</button></div>
       </div></div>`).join("");
@@ -603,6 +664,8 @@ bindSelect($("rKind"), "r_kind", null, "", () => openReview());
 bindSelect($("rSort"), "r_sort", null, "old", () => openReview());
 // Approve (with the product chosen in the card's select) or reject one correction.
 $("pending").addEventListener("click", async (e) => {
+  const pb = e.target.closest("[data-pick]");
+  if (pb) { openPicker(pb.closest(".review")); return; }
   const act = e.target.dataset.act;
   if (!act) return;
   const card = e.target.closest(".review");
@@ -610,7 +673,7 @@ $("pending").addEventListener("click", async (e) => {
   const opts = { method: "POST" };
   if (act === "approve") {
     opts.body = new FormData();
-    opts.body.append("product_id", card.querySelector("select").value);
+    opts.body.append("product_id", card.dataset.pid);
   }
   try { await api(`/api/staff/pending/${card.dataset.id}/${act}`, opts); card.remove(); }
   catch (err) { e.target.disabled = false; alert("ไม่สำเร็จ: " + err.message); }
