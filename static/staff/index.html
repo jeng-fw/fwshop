@@ -71,7 +71,7 @@
   .ccard:hover { border-color: var(--muted); }
   .ccard.hidden { opacity: .55; }
   .thumb { width: 100%; aspect-ratio: 1; border-radius: 8px; object-fit: contain; background: #fafafa; border: 1px solid var(--line); }
-  .ccat { color: var(--muted); font-size: 12px; }
+  .ccat { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }   /* one line, so every card is the same height */
   .cname { font-size: 14px; font-weight: 600; line-height: 1.3; min-height: 2.6em;
            display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .cprice { margin-top: auto; font-weight: 700; }
@@ -108,7 +108,7 @@
   .sheet .chhead { display: flex; justify-content: space-between; align-items: center; font-weight: 700; }
   .sheet .chhead button { border: 0; background: var(--muted-bg); border-radius: 50%; width: 32px; height: 32px; font-size: 16px; cursor: pointer; color: var(--ink); }
   .sheet .chips { margin: 0; }
-  .sheet .cgrid { margin-top: 0; overflow-y: auto; flex: 1 1 auto; min-height: 0; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
+  .sheet .cgrid { margin-top: 0; overflow-y: auto; scrollbar-gutter: stable; flex: 1 1 auto; min-height: 0; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
   .ccard.cur { border: 2px solid var(--accent); padding: 7px; }
   /* Inline success/error messages; edit-form extras (danger zone, link row). */
   .msg { padding: 10px 12px; border-radius: 10px; font-size: 14px; margin: 10px 0; display: none; }
@@ -128,10 +128,16 @@
                 border-radius: 8px; cursor: pointer; font-size: 14px; }
   .days input { display: none; }
   .days label:has(input:checked) { background: var(--ink); color: #fff; border-color: var(--ink); }
-  .picklist { max-height: 260px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; margin-top: 6px; }
-  .picklist label { display: flex; gap: 8px; align-items: center; padding: 8px 10px; border-bottom: 1px solid var(--line); font-size: 14px; cursor: pointer; }
-  .picklist label:last-child { border-bottom: 0; }
-  .picklist .pp { margin-left: auto; color: var(--muted); white-space: nowrap; }
+  /* Promo product picker: card grid, tap to toggle. Selected = green frame + check mark. */
+  /* scrollbar-gutter: with few cards the scrollbar disappears, the grid gets wider, one more column fits and every card shrinks. */
+  .pgrid { max-height: 440px; overflow-y: auto; scrollbar-gutter: stable; margin-top: 6px; padding: 3px; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
+  .pgrid .ccard { position: relative; }
+  .pgrid .ccard.sel { border: 2px solid var(--ok); padding: 7px; background: var(--ok-bg); }
+  .pgrid .ccard.incat { border: 2px dashed var(--ok); padding: 7px; cursor: default; }
+  .pgrid .ccard.incat .thumb { opacity: .8; }
+  .pgrid .ccard .pill { position: absolute; top: 12px; left: 12px; font-size: 11px; padding: 1px 8px; }   /* over the photo, so the card height is unchanged */
+  .pgrid .ccard.sel::after { content: "✓"; position: absolute; top: 6px; right: 6px; width: 24px; height: 24px; border-radius: 50%;
+                             background: var(--ok); color: #fff; display: grid; place-items: center; font-size: 14px; font-weight: 700; }
   .catpick { display: flex; gap: 6px; flex-wrap: wrap; }
   .catpick label { display: flex; gap: 6px; align-items: center; padding: 6px 10px; border: 1.5px solid var(--line); border-radius: 999px; font-size: 14px; cursor: pointer; }
   .preview { background: #fdecef; color: var(--accent); border-radius: 10px; padding: 10px 12px; font-weight: 600; margin-top: 10px; font-size: 14px; }
@@ -309,7 +315,8 @@
       <div class="catpick" id="prCats"></div>
       <label class="f" for="prSearch">หรือเลือกสินค้า <span id="prSelCount"></span></label>
       <input id="prSearch" type="search" placeholder="ค้นหาชื่อสินค้า">
-      <div class="picklist" id="prProds"></div>
+      <div class="chips" id="prFilter"></div>
+      <div class="cgrid pgrid" id="prProds"></div>
       <div class="preview" id="prPreview" hidden></div>
 
       <label class="f">ช่วงวันที่ (เว้นว่าง = ไม่จำกัด)</label>
@@ -880,23 +887,47 @@ function setKind(k) {
 $("prKind").onclick = (e) => { const k = e.target.dataset.kind; if (k) setKind(k); };
 
 // Product checklist for the promotion (search; selected ones on top).
+let prFilter = "";   // "" = all, a category key, or "sel" = only the picked products
 function renderPromoProducts() {
   const q = $("prSearch").value.trim().toLowerCase();
-  const list = Object.values(products).filter((p) => !p.hidden && (!q || p.name.toLowerCase().includes(q) || p.id.includes(q)))
+  const pool = Object.values(products).filter((p) => !p.hidden);
+  if (prFilter === "sel" && !prSelected.size) prFilter = "";
+  $("prFilter").innerHTML = [["", "ทั้งหมด", pool.length], ...Object.entries(CAT).map(([c, l]) => [c, l, pool.filter((p) => p.category === c).length]),
+      ["sel", "✓ เลือกแล้ว", prSelected.size]]
+    .map(([k, l, n]) => `<button data-f="${k}" class="${k === prFilter ? "on" : ""}" aria-pressed="${k === prFilter}">${l}<span>${n}</span></button>`).join("");
+  const list = pool.filter((p) => (!q || p.name.toLowerCase().includes(q) || p.id.includes(q))
+      && (!prFilter || (prFilter === "sel" ? prSelected.has(p.id) : p.category === prFilter)))
     .sort((a, b) => (prSelected.has(b.id) - prSelected.has(a.id)) || a.id.localeCompare(b.id));   // picked ones on top
-  $("prProds").innerHTML = list.map((p) => `<label><input type="checkbox" value="${esc(p.id)}" ${prSelected.has(p.id) ? "checked" : ""}>
-      <span>${esc(p.name)}</span><span class="pp">${fmt(p.price)} ฿</span></label>`).join("") || `<div class="sub" style="padding:10px">ไม่พบ</div>`;
+  // Products already covered by a ticked "whole category" box: dashed green, not tappable.
+  const cats = new Set([...$("prCats").querySelectorAll("input:checked")].map((i) => i.value));
+  $("prProds").innerHTML = list.map((p) => {
+    const sel = prSelected.has(p.id), viaCat = !sel && cats.has(p.category);
+    return prodCard(p, "#", viaCat ? `<span class="pill good">รวมในหมวด</span>` : "").replace('<a class="ccard',
+      `<a role="button" aria-pressed="${sel}" class="ccard${sel ? " sel" : ""}${viaCat ? " incat" : ""}`);
+  }).join("")
+    || `<div class="sub empty">ไม่พบ</div>`;
   $("prSelCount").textContent = prSelected.size ? `(เลือกแล้ว ${prSelected.size})` : "";
 }
-// Form inputs: search, ticking products/categories and changing values all refresh the preview.
+// Form inputs: search, tapping products/categories and changing values all refresh the preview.
 $("prSearch").addEventListener("input", renderPromoProducts);
-$("prProds").addEventListener("change", (e) => {
-  if (e.target.checked) prSelected.add(e.target.value); else prSelected.delete(e.target.value);
-  $("prSelCount").textContent = prSelected.size ? `(เลือกแล้ว ${prSelected.size})` : "";
+// Filter chips: all / one category / only the picked ones.
+$("prFilter").onclick = (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  prFilter = b.dataset.f; renderPromoProducts(); $("prProds").scrollTop = 0;
+};
+// Tap a card to toggle it; picked products move to the top of the grid.
+$("prProds").addEventListener("click", (e) => {
+  e.preventDefault();
+  const c = e.target.closest(".ccard");
+  if (!c || c.classList.contains("incat")) return;   // covered by its category: untick the category to pick products one by one
+  if (prSelected.has(c.dataset.id)) prSelected.delete(c.dataset.id); else prSelected.add(c.dataset.id);
+  const keep = $("prProds").scrollTop;   // stay where the user is while the picked card moves to the top
+  renderPromoProducts(); $("prProds").scrollTop = keep;
   renderPromoPreview();
 });
 ["prValue", "prDType", "prBuy", "prGet"].forEach((id) => $(id).addEventListener("input", renderPromoPreview));
-$("prCats").addEventListener("change", renderPromoPreview);
+$("prCats").addEventListener("change", () => { renderPromoProducts(); renderPromoPreview(); });
 
 // "Coke 8฿ → 6฿ (ลด 2฿, -25%)" for the first product the promo covers
 function renderPromoPreview() {
@@ -941,7 +972,7 @@ async function openPromo(id) {
   $("prStart").value = v.start || ""; $("prEnd").value = v.end || "";
   $("prFrom").value = v.time_from || ""; $("prTo").value = v.time_to || "";
   $("prEnabled").checked = v.enabled;
-  $("prSearch").value = "";
+  $("prSearch").value = ""; prFilter = "";
   $("prMsg").className = "msg";
   $("prDanger").hidden = !id;
   $("prSave").textContent = id ? "บันทึก" : "สร้างโปร";

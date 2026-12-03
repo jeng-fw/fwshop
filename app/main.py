@@ -33,9 +33,10 @@ import uuid
 from collections import OrderedDict
 from contextlib import asynccontextmanager
 from datetime import datetime
+from functools import lru_cache
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel, Field
@@ -46,7 +47,7 @@ from .catalog import CATEGORIES, Product, load_catalog, next_product_id, save_ca
 from .detector import Detector
 from .embedder import Embedder
 from . import promotions as promo
-from .recognizer import IMG_EXT, Gallery, _augment
+from .recognizer import IMG_EXT, Gallery, _augment, trim_background
 
 MAX_UPLOAD_BYTES = 15 * 1024 * 1024
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")          # product ids (today: 4-digit SKUs)
@@ -418,7 +419,23 @@ def ref_image(pid: str):
     files.sort(key=lambda f: (not f.stem.startswith("site"), f.name))
     if not files:
         raise HTTPException(404, "no reference image")
-    return FileResponse(files[0])
+    f = files[0]
+    return Response(_thumb_jpeg(str(f), f.stat().st_mtime_ns), media_type="image/jpeg")
+
+
+@lru_cache(maxsize=512)
+def _thumb_jpeg(path: str, mtime_ns: int) -> bytes:
+    """Catalog photo with its plain white margin trimmed, shrunk to 480 px (cached per file version).
+
+    Catalog photos have very different amounts of white border, so untrimmed they make products
+    look different sizes in the card grids. `mtime_ns` is only part of the cache key.
+    """
+    with Image.open(path) as im:
+        im = trim_background(ImageOps.exif_transpose(im).convert("RGB"))
+    im.thumbnail((480, 480))
+    buf = io.BytesIO()
+    im.save(buf, "JPEG", quality=88)
+    return buf.getvalue()
 
 
 # --- staff: HR reference photos ---------------------------------------------------------------
