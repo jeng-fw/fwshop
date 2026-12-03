@@ -1,27 +1,16 @@
 """Central settings: file locations, model names and recognition thresholds.
 
 Values set with _env() can be overridden by an environment variable of the same name
-(e.g. `$env:MATCH_THRESHOLD = "0.6"` before starting uvicorn). Paths are fixed.
+(e.g. `$env:MATCH_THRESHOLD = "0.6"` before starting uvicorn) or by a line in the git-ignored
+`.env` file in the project folder (real environment variables win over `.env`). Paths are fixed.
 """
 import os
 from pathlib import Path
 
+from dotenv import load_dotenv   # comes with uvicorn[standard]
+
 ROOT = Path(__file__).resolve().parent.parent   # project folder (contains app/, static/, data/)
-
-
-def _load_dotenv(path):
-    """Read KEY=VALUE lines from `path` into os.environ; real environment variables win."""
-    if not path.is_file():
-        return
-    for line in path.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, _, value = line.partition("=")
-        os.environ.setdefault(key.strip(), value.strip().strip("\"'"))
-
-
-_load_dotenv(ROOT / ".env")
+load_dotenv(ROOT / ".env")                       # does not override variables already set
 DATA_DIR = ROOT / "data"                         # everything the app reads/writes at runtime
 CATALOG_CSV = DATA_DIR / "catalog.csv"           # products: id, name, price, category, hidden
 RETIRED_IDS = DATA_DIR / "retired_ids.txt"  # ids of deleted products; never handed out again

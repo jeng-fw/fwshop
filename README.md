@@ -43,6 +43,9 @@ Set a PIN so HR can use `/staff/` from a phone; without it the page only works o
 $env:STAFF_PIN = "choose-a-pin"; .venv\Scripts\python -m uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 
+Or put `STAFF_PIN=choose-a-pin` (and any other setting from `app/config.py`, e.g. `DETECTOR_MODEL`) in a `.env` file
+in the project folder. It is git-ignored and loaded at startup; real environment variables take priority over it.
+
 ## Run
 
 ```powershell

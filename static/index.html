@@ -34,7 +34,7 @@
               font-size: 13px; font-weight: 700; padding: 0 6px; border-radius: 4px 0 4px 0; }
   .box.unsure span { background: var(--warn); }
   .busy { text-align: center; padding: 24px; color: var(--muted); display: none; }
-  /* Basket rows: [badge | thumbnail | group + product dropdowns | price column]. Orange = unsure. */
+  /* Basket rows: [badge | thumbnail | product button (opens the chooser) | price column]. Orange = unsure. */
   .list { display: flex; flex-direction: column; gap: 10px; }
   .row { background: var(--card); border: 1.5px solid var(--edge); border-radius: 12px; padding: 10px;
          box-shadow: 0 1px 2px rgba(0,0,0,.06);
@@ -132,8 +132,7 @@
   .sheet .acts button { flex: 1; border-radius: 12px; padding: 14px; font: inherit; font-weight: 700; cursor: pointer; }
   .sheet .yes { border: 0; background: var(--ink); color: #fff; }
   .sheet .no { border: 1px solid var(--line); background: #fff; color: var(--ink); }
-  /* Product chooser popup (opened from a basket row). Sits under the confirm popup (z-index 20). */
-  #chooser { z-index: 15; }
+  /* Product chooser popup (opened from a basket row). The confirm popup #pick comes later in the DOM, so it stacks above. */
   .sheet.wide { max-width: 480px; max-height: 85vh; display: flex; flex-direction: column; gap: 10px; text-align: left; }
   .sheet.wide > * { flex: none; }   /* header, chips and search never shrink; only the list scrolls */
   .sheet.wide .chips { padding-bottom: 2px; }
@@ -343,18 +342,26 @@ $("cam").addEventListener("change", async (e) => {
 // Show the orange notice above the photo.
 function showNote(msg) { $("note").textContent = msg; $("note").style.display = "block"; }
 
+// Category labels (same as the staff page).
+const CATS = { snack: "ขนม/อาหาร", drink: "เครื่องดื่ม", supplement: "Supplements" };
+
 // Product chooser popup per item: chips = a group (system's suggestions, a category, or all),
 // then the products in it with photos. Typing in the search box searches every product.
-const GROUPS = { suggest: "⭐ ระบบคิดว่าเป็น", snack: "ขนม/อาหาร", drink: "เครื่องดื่ม", supplement: "Supplements", all: "ทั้งหมด" };
+const GROUPS = { suggest: "⭐ ระบบคิดว่าเป็น", ...CATS, all: "ทั้งหมด" };
 
-// Which group the row's first dropdown shows: the buyer's choice, else suggestions when unsure,
+// Product photo (lazy) or an empty placeholder box.
+function thumbHtml(p) {
+  return p?.has_refs ? `<img class="thumb" src="/api/refimg/${esc(p.id)}" alt="" loading="lazy" decoding="async">` : `<div class="thumb"></div>`;
+}
+
+// Group the chooser opens on: the buyer's last pick, else suggestions when unsure,
 // else the chosen product's category.
 function groupOf(row) {
   if (row.group) return row.group;                       // buyer picked a group for this row
   if (!row.productId && row.candidates?.length) return "suggest";
   return catalog[row.productId]?.category || (row.candidates?.length ? "suggest" : "snack");
 }
-// Products listed in the second dropdown for a group.
+// Products in a group.
 function groupItems(row, group) {
   if (group === "suggest") return (row.candidates || []).map((c) => catalog[c.id]).filter(Boolean);
   if (group === "all") return Object.values(catalog);
@@ -363,20 +370,22 @@ function groupItems(row, group) {
 
 // ---------- product chooser popup ----------
 let chooserRow = null, chooserGroup = "";
-// Draw the chips + product list for the row being edited (search text overrides the chip: all products).
-function renderChooser() {
-  const r = chooserRow;
+// Group chips for the row being edited; only changes on open and on a chip tap.
+function renderChooserChips() {
   $("chChips").innerHTML = Object.entries(GROUPS)
-    .filter(([k]) => k !== "suggest" || r.candidates?.length)
+    .filter(([k]) => k !== "suggest" || chooserRow.candidates?.length)
     .map(([k, label]) => `<button data-g="${k}" class="${k === chooserGroup ? "on" : ""}">${label}</button>`).join("");
+}
+// Product list: the chosen group, or every product matching the search text.
+function renderChooserList() {
+  const r = chooserRow;
   const q = $("chSearch").value.trim().toLowerCase();
-  const items = (q ? groupItems(r, "all") : groupItems(r, chooserGroup))
-    .filter((p) => !q || p.name.toLowerCase().includes(q));
+  const items = q ? Object.values(catalog).filter((p) => p.name.toLowerCase().includes(q)) : groupItems(r, chooserGroup);
   $("chList").innerHTML = items.length ? items.map((p) => {
     const sim = chooserGroup === "suggest" && !q ? r.candidates.find((c) => c.id === p.id)?.similarity : null;
     const d = p.offer?.discount;
     return `<button class="pitem${p.id === r.productId ? " cur" : ""}" data-pid="${esc(p.id)}">
-      ${p.has_refs ? `<img class="thumb" src="/api/refimg/${esc(p.id)}" alt="" loading="lazy">` : `<div class="thumb"></div>`}
+      ${thumbHtml(p)}
       <div><div>${esc(p.name)}</div><div class="sub">${CATS[p.category] || esc(p.category)}${sim != null ? ` · คล้าย ${Math.round(sim * 100)}%` : ""}</div></div>
       <div class="price">${d ? `<span class="was">${fmt(p.price)}</span>${fmt(d.price)}` : fmt(p.price)} ฿</div>
     </button>`;
@@ -388,19 +397,20 @@ function openChooser(key) {
   if (!chooserRow) return;
   chooserGroup = groupOf(chooserRow);
   $("chSearch").value = "";
-  renderChooser();
+  renderChooserChips();
+  renderChooserList();
   $("chooser").classList.add("open");
   $("chList").scrollTop = 0;
 }
 function closeChooser() { $("chooser").classList.remove("open"); chooserRow = null; }
 $("chClose").onclick = closeChooser;
 $("chooser").addEventListener("click", (e) => { if (e.target === $("chooser")) closeChooser(); });
-$("chSearch").addEventListener("input", renderChooser);
+$("chSearch").addEventListener("input", renderChooserList);
 $("chChips").addEventListener("click", (e) => {
   const g = e.target.closest("button")?.dataset.g;
-  if (g) { chooserGroup = g; $("chSearch").value = ""; renderChooser(); $("chList").scrollTop = 0; }
+  if (g) { chooserGroup = g; $("chSearch").value = ""; renderChooserChips(); renderChooserList(); $("chList").scrollTop = 0; }
 });
-// Tap a product → confirm popup; "yes" sets it on the row and closes, "no" stays in the chooser.
+// Tap a product: confirm, then set it on the row ("no" stays in the chooser).
 $("chList").addEventListener("click", async (e) => {
   const id = e.target.closest("[data-pid]")?.dataset.pid;
   const r = chooserRow;
@@ -494,7 +504,7 @@ function render() {
     const qty = r.manual ? (r.qty || 1) : 1;
     const p = catalog[r.productId];
     const cls = "row" + (r.productId ? "" : " unsure") + (r.manual ? " manual" : "");
-    const thumb = p?.has_refs ? `<img class="thumb" src="/api/refimg/${esc(p.id)}" alt="">` : `<div class="thumb"></div>`;
+    const thumb = thumbHtml(p);
     const sim = r.candidates?.find((c) => c.id === r.productId)?.similarity;
     const sub = r.manual ? "เพิ่มเอง" : (r.productId !== r.original ? "แก้ไขแล้ว" : (sim != null ? `มั่นใจ ${Math.round(sim * 100)}%` : ""));
     const ln = fresh ? quote.lines.find((l) => l.key === r.key && l.id === r.productId) : null;
@@ -620,8 +630,6 @@ function showView() {
 }
 window.addEventListener("hashchange", showView);
 
-// Category labels (same as the staff page).
-const CATS = { snack: "ขนม/อาหาร", drink: "เครื่องดื่ม", supplement: "Supplements" };
 // Remembered per-device settings; localStorage may be unavailable, so always fall back to defaults.
 function pref(key, def) { try { return localStorage.getItem("fw_" + key) ?? def; } catch { return def; } }
 function setPref(key, v) { try { localStorage.setItem("fw_" + key, v); } catch {} }
@@ -655,7 +663,7 @@ function renderPrices() {
     `<button data-cat="${c}" class="${c === priceCat ? "on" : ""}" aria-pressed="${c === priceCat}">${label}<span>${n(c)}</span></button>`).join("");
   const list = found.filter((p) => inCat(p, priceCat)).sort(PRICE_SORTS[$("psort").value]);
   $("plist").innerHTML = list.length ? list.map((p) => `<button class="pitem" data-id="${esc(p.id)}">
-      ${p.has_refs ? `<img class="thumb" src="/api/refimg/${esc(p.id)}" alt="" loading="lazy">` : `<div class="thumb"></div>`}
+      ${thumbHtml(p)}
       <div><div>${esc(p.name)}</div><div class="sub">${CATS[p.category] || esc(p.category)}</div>
         ${offerTags(p).map((t) => `<div class="promo">${esc(t)}</div>`).join(" ")}</div>
       <div class="side">${p.offer?.discount
