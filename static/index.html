@@ -107,11 +107,20 @@
   .chips button.on { background: var(--ink); border-color: var(--ink); color: #fff; }
   .chips button span { color: var(--muted); margin-left: 4px; }
   .chips button.on span { color: #c9cdd3; }
-  .plist { display: flex; flex-direction: column; gap: 8px; }
-  .pitem { display: grid; grid-template-columns: 56px 1fr auto; gap: 10px; align-items: center; width: 100%; text-align: left;
-           background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; font: inherit; color: inherit; cursor: pointer; }
-  .pitem:hover { border-color: var(--muted); }
-  .pitem .price { font-size: 18px; }
+  /* Product grid (price list + chooser popup): one card = photo, category, name, price (+ promo badges). */
+  .cgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; align-content: start; }
+  .cgrid > :not(.ccard) { grid-column: 1 / -1; }   /* "not found" notes span the whole row */
+  .ccard { display: flex; flex-direction: column; gap: 4px; width: 100%; min-width: 0; text-align: left; font: inherit; color: inherit; cursor: pointer;
+           background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 8px; }
+  .ccard:hover { border-color: var(--muted); }
+  .ccard.cur { border: 2px solid var(--ok); padding: 7px; }
+  .ccard .thumb { width: 100%; height: auto; aspect-ratio: 1; }
+  .ccat { color: var(--muted); font-size: 12px; }
+  .cname { font-size: 14px; font-weight: 600; line-height: 1.3; min-height: 2.6em;
+           display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .cprice { margin-top: auto; font-weight: 700; color: var(--accent); }
+  .cprice s { color: var(--muted); font-weight: 400; font-size: 12px; }
+  .ccard .promo { align-self: flex-start; margin-top: 0; }
   .pempty { text-align: center; color: var(--muted); padding: 24px 8px; }
   /* Short message after adding from the price list. */
   .toast { position: fixed; left: 50%; bottom: 110px; transform: translateX(-50%); background: var(--ink); color: #fff;
@@ -139,9 +148,8 @@
   .chhead { display: flex; justify-content: space-between; align-items: center; font-weight: 700; font-size: 17px; }
   .chhead button { border: 0; background: none; font-size: 22px; line-height: 1; cursor: pointer; color: var(--muted); padding: 0 4px; }
   .sheet.wide input { width: 100%; font: inherit; padding: 10px; border-radius: 10px; border: 1px solid var(--line); }
-  .sheet.wide .plist { overflow-y: auto; flex: 1 1 auto; min-height: 0; }
-  .pitem.cur { border-color: var(--ok); border-width: 2px; }
-  .pitem .was { display: inline; margin-right: 4px; }
+  /* Inside the popup the grid scrolls and uses slightly narrower cards (2 columns on a phone). */
+  .sheet.wide .cgrid { overflow-y: auto; flex: 1 1 auto; min-height: 0; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
 </style>
 </head>
 <body>
@@ -188,7 +196,7 @@
     </select>
   </div>
   <p class="hint" style="text-align:left;margin:0 0 10px">แตะสินค้าเพื่อเพิ่มลงรายการคิดเงิน</p>
-  <div class="plist" id="plist"></div>
+  <div class="cgrid" id="plist"></div>
  </section>
 
   <!-- Shown after "ยืนยันยอด": the final amount to pay -->
@@ -205,7 +213,7 @@
     <div class="chhead"><span id="chTitle">เลือกสินค้า</span><button id="chClose" aria-label="ปิด">✕</button></div>
     <div class="chips" id="chChips"></div>
     <input id="chSearch" type="search" placeholder="ค้นหาชื่อสินค้า (ค้นทุกหมวด)" autocomplete="off">
-    <div class="plist" id="chList"></div>
+    <div class="cgrid" id="chList"></div>
   </div>
 </div>
 <!-- Confirm popup used by confirmPick() -->
@@ -354,6 +362,19 @@ function thumbHtml(p) {
   return p?.has_refs ? `<img class="thumb" src="/api/refimg/${esc(p.id)}" alt="" loading="lazy" decoding="async">` : `<div class="thumb"></div>`;
 }
 
+// One product card (photo, category, name, price, promo badges) for the chooser and the price list.
+// `note` = extra text after the category, `cur` = highlight (currently chosen product).
+function cardHtml(p, { note = "", cur = false } = {}) {
+  const d = p.offer?.discount;
+  return `<button class="ccard${cur ? " cur" : ""}" data-id="${esc(p.id)}">
+    ${thumbHtml(p)}
+    <div class="ccat">${CATS[p.category] || esc(p.category)}${note}</div>
+    <div class="cname">${esc(p.name)}</div>
+    <div class="cprice">${d ? `<s>${fmt(p.price)}</s> ${fmt(d.price)}` : fmt(p.price)} ฿</div>
+    ${offerTags(p).map((t) => `<div class="promo">${esc(t)}</div>`).join("")}
+  </button>`;
+}
+
 // Group the chooser opens on: the buyer's last pick, else suggestions when unsure,
 // else the chosen product's category.
 function groupOf(row) {
@@ -383,12 +404,7 @@ function renderChooserList() {
   const items = q ? Object.values(catalog).filter((p) => p.name.toLowerCase().includes(q)) : groupItems(r, chooserGroup);
   $("chList").innerHTML = items.length ? items.map((p) => {
     const sim = chooserGroup === "suggest" && !q ? r.candidates.find((c) => c.id === p.id)?.similarity : null;
-    const d = p.offer?.discount;
-    return `<button class="pitem${p.id === r.productId ? " cur" : ""}" data-pid="${esc(p.id)}">
-      ${thumbHtml(p)}
-      <div><div>${esc(p.name)}</div><div class="sub">${CATS[p.category] || esc(p.category)}${sim != null ? ` · คล้าย ${Math.round(sim * 100)}%` : ""}</div></div>
-      <div class="price">${d ? `<span class="was">${fmt(p.price)}</span>${fmt(d.price)}` : fmt(p.price)} ฿</div>
-    </button>`;
+    return cardHtml(p, { cur: p.id === r.productId, note: sim != null ? ` · คล้าย ${Math.round(sim * 100)}%` : "" });
   }).join("") : `<div class="pempty">ไม่เจอสินค้า</div>`;
 }
 // Open the chooser for basket row `key`, starting on the row's current group.
@@ -412,7 +428,7 @@ $("chChips").addEventListener("click", (e) => {
 });
 // Tap a product: confirm, then set it on the row ("no" stays in the chooser).
 $("chList").addEventListener("click", async (e) => {
-  const id = e.target.closest("[data-pid]")?.dataset.pid;
+  const id = e.target.closest(".ccard")?.dataset.id;
   const r = chooserRow;
   if (!id || !r) return;
   if (!(await confirmPick(id))) return;
@@ -662,14 +678,8 @@ function renderPrices() {
   $("pcat").innerHTML = chips.map(([c, label]) =>
     `<button data-cat="${c}" class="${c === priceCat ? "on" : ""}" aria-pressed="${c === priceCat}">${label}<span>${n(c)}</span></button>`).join("");
   const list = found.filter((p) => inCat(p, priceCat)).sort(PRICE_SORTS[$("psort").value]);
-  $("plist").innerHTML = list.length ? list.map((p) => `<button class="pitem" data-id="${esc(p.id)}">
-      ${thumbHtml(p)}
-      <div><div>${esc(p.name)}</div><div class="sub">${CATS[p.category] || esc(p.category)}</div>
-        ${offerTags(p).map((t) => `<div class="promo">${esc(t)}</div>`).join(" ")}</div>
-      <div class="side">${p.offer?.discount
-        ? `<div class="price">${fmt(p.offer.discount.price)} ฿</div><div class="was">${fmt(p.price)} ฿</div>`
-        : `<div class="price">${fmt(p.price)} ฿</div>`}</div></button>`).join("")
-    : `<div class="pempty">ไม่พบสินค้า${q ? ` "${esc(q)}"` : ""}</div>`;
+  $("plist").innerHTML = list.length ? list.map((p) => cardHtml(p)).join("")
+    :`<div class="pempty">ไม่พบสินค้า${q ? ` "${esc(q)}"` : ""}</div>`;
 }
 // Price-list controls: search box, sort select (remembered), category chips (remembered).
 $("pq").addEventListener("input", renderPrices);
@@ -691,7 +701,7 @@ function toast(msg) {
 }
 // Tap a product in the price list → confirm popup → add it to the basket.
 $("plist").addEventListener("click", async (e) => {
-  const id = e.target.closest(".pitem")?.dataset.id;
+  const id = e.target.closest(".ccard")?.dataset.id;
   if (!id || !(await confirmPick(id))) return;
   addManual(id);
   toast(`เพิ่ม ${catalog[id].name} แล้ว · รวม ${$("total").textContent} ฿`);
