@@ -7,6 +7,21 @@ import os
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent   # project folder (contains app/, static/, data/)
+
+
+def _load_dotenv(path):
+    """Read KEY=VALUE lines from `path` into os.environ; real environment variables win."""
+    if not path.is_file():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        os.environ.setdefault(key.strip(), value.strip().strip("\"'"))
+
+
+_load_dotenv(ROOT / ".env")
 DATA_DIR = ROOT / "data"                         # everything the app reads/writes at runtime
 CATALOG_CSV = DATA_DIR / "catalog.csv"           # products: id, name, price, category, hidden
 RETIRED_IDS = DATA_DIR / "retired_ids.txt"  # ids of deleted products; never handed out again

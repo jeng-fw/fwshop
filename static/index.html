@@ -48,8 +48,12 @@
   .row.unsure .num { background: var(--warn); }
   .row.manual .num { background: #5b6b82; }
   .thumb { width: 56px; height: 56px; border-radius: 8px; object-fit: contain; background: #fafafa; border: 1px solid var(--edge); }
-  .name select { width: 100%; font: inherit; font-size: 15px; padding: 6px; border-radius: 8px; border: 1.5px solid var(--edge); background: #fff; }
-  .name select.cat { font-size: 13px; padding: 4px 6px; color: var(--muted); margin-bottom: 4px; }
+  /* One button per row; tapping it opens the product chooser popup. */
+  .name .choose { width: 100%; font: inherit; font-size: 15px; padding: 8px 10px; border-radius: 8px; border: 1.5px solid var(--edge);
+                  background: #fff; color: var(--ink); text-align: left; cursor: pointer; display: flex; justify-content: space-between; gap: 8px; }
+  .name .choose span { overflow: hidden; text-overflow: ellipsis; }
+  .name .choose::after { content: "▾"; color: var(--muted); flex: none; }
+  .row.unsure .choose { border-color: var(--warn); color: var(--muted); }
   .sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
   .price { font-weight: 700; text-align: right; white-space: nowrap; }
   .del { border: 0; background: none; color: var(--muted); font-size: 13px; cursor: pointer; padding: 2px 0 0; }
@@ -128,6 +132,17 @@
   .sheet .acts button { flex: 1; border-radius: 12px; padding: 14px; font: inherit; font-weight: 700; cursor: pointer; }
   .sheet .yes { border: 0; background: var(--ink); color: #fff; }
   .sheet .no { border: 1px solid var(--line); background: #fff; color: var(--ink); }
+  /* Product chooser popup (opened from a basket row). Sits under the confirm popup (z-index 20). */
+  #chooser { z-index: 15; }
+  .sheet.wide { max-width: 480px; max-height: 85vh; display: flex; flex-direction: column; gap: 10px; text-align: left; }
+  .sheet.wide > * { flex: none; }   /* header, chips and search never shrink; only the list scrolls */
+  .sheet.wide .chips { padding-bottom: 2px; }
+  .chhead { display: flex; justify-content: space-between; align-items: center; font-weight: 700; font-size: 17px; }
+  .chhead button { border: 0; background: none; font-size: 22px; line-height: 1; cursor: pointer; color: var(--muted); padding: 0 4px; }
+  .sheet.wide input { width: 100%; font: inherit; padding: 10px; border-radius: 10px; border: 1px solid var(--line); }
+  .sheet.wide .plist { overflow-y: auto; flex: 1 1 auto; min-height: 0; }
+  .pitem.cur { border-color: var(--ok); border-width: 2px; }
+  .pitem .was { display: inline; margin-right: 4px; }
 </style>
 </head>
 <body>
@@ -185,6 +200,15 @@
     <p><button class="confirm" onclick="location.reload()">เริ่มใหม่</button></p>
   </div>
 </main>
+<!-- Product chooser used by openChooser(): category chips, search, product list with photos -->
+<div class="modal" id="chooser" role="dialog" aria-modal="true" aria-labelledby="chTitle">
+  <div class="sheet wide">
+    <div class="chhead"><span id="chTitle">เลือกสินค้า</span><button id="chClose" aria-label="ปิด">✕</button></div>
+    <div class="chips" id="chChips"></div>
+    <input id="chSearch" type="search" placeholder="ค้นหาชื่อสินค้า (ค้นทุกหมวด)" autocomplete="off">
+    <div class="plist" id="chList"></div>
+  </div>
+</div>
 <!-- Confirm popup used by confirmPick() -->
 <div class="modal" id="pick" role="dialog" aria-modal="true" aria-labelledby="pickName">
   <div class="sheet">
@@ -319,9 +343,9 @@ $("cam").addEventListener("change", async (e) => {
 // Show the orange notice above the photo.
 function showNote(msg) { $("note").textContent = msg; $("note").style.display = "block"; }
 
-// Two dropdowns per item: a group (system's suggestions or a category), then the products in it.
-// Keeps each list short instead of scrolling through every product.
-const GROUPS = { suggest: "⭐ ระบบคิดว่าเป็น", snack: "ขนม/อาหาร", drink: "เครื่องดื่ม", supplement: "Supplements" };
+// Product chooser popup per item: chips = a group (system's suggestions, a category, or all),
+// then the products in it with photos. Typing in the search box searches every product.
+const GROUPS = { suggest: "⭐ ระบบคิดว่าเป็น", snack: "ขนม/อาหาร", drink: "เครื่องดื่ม", supplement: "Supplements", all: "ทั้งหมด" };
 
 // Which group the row's first dropdown shows: the buyer's choice, else suggestions when unsure,
 // else the chosen product's category.
@@ -333,24 +357,60 @@ function groupOf(row) {
 // Products listed in the second dropdown for a group.
 function groupItems(row, group) {
   if (group === "suggest") return (row.candidates || []).map((c) => catalog[c.id]).filter(Boolean);
+  if (group === "all") return Object.values(catalog);
   return Object.values(catalog).filter((p) => p.category === group);
 }
-// <option>s for the group dropdown ("suggest" only when the scan gave candidates).
-function groupOptions(row) {
-  const g = groupOf(row);
-  return Object.entries(GROUPS)
-    .filter(([k]) => k !== "suggest" || row.candidates?.length)
-    .map(([k, label]) => `<option value="${k}" ${k === g ? "selected" : ""}>${label}</option>`).join("");
+
+// ---------- product chooser popup ----------
+let chooserRow = null, chooserGroup = "";
+// Draw the chips + product list for the row being edited (search text overrides the chip: all products).
+function renderChooser() {
+  const r = chooserRow;
+  $("chChips").innerHTML = Object.entries(GROUPS)
+    .filter(([k]) => k !== "suggest" || r.candidates?.length)
+    .map(([k, label]) => `<button data-g="${k}" class="${k === chooserGroup ? "on" : ""}">${label}</button>`).join("");
+  const q = $("chSearch").value.trim().toLowerCase();
+  const items = (q ? groupItems(r, "all") : groupItems(r, chooserGroup))
+    .filter((p) => !q || p.name.toLowerCase().includes(q));
+  $("chList").innerHTML = items.length ? items.map((p) => {
+    const sim = chooserGroup === "suggest" && !q ? r.candidates.find((c) => c.id === p.id)?.similarity : null;
+    const d = p.offer?.discount;
+    return `<button class="pitem${p.id === r.productId ? " cur" : ""}" data-pid="${esc(p.id)}">
+      ${p.has_refs ? `<img class="thumb" src="/api/refimg/${esc(p.id)}" alt="" loading="lazy">` : `<div class="thumb"></div>`}
+      <div><div>${esc(p.name)}</div><div class="sub">${CATS[p.category] || esc(p.category)}${sim != null ? ` · คล้าย ${Math.round(sim * 100)}%` : ""}</div></div>
+      <div class="price">${d ? `<span class="was">${fmt(p.price)}</span>${fmt(d.price)}` : fmt(p.price)} ฿</div>
+    </button>`;
+  }).join("") : `<div class="pempty">ไม่เจอสินค้า</div>`;
 }
-// <option>s for the product dropdown; adds a placeholder when the current product isn't in this group.
-function productOptions(row) {
-  const items = groupItems(row, groupOf(row));
-  const has = items.some((p) => p.id === row.productId);
-  const placeholder = has ? "" :
-    `<option value="" selected>${row.productId ? "— เลือกสินค้าในหมวดนี้ —" : "— ไม่แน่ใจ เลือกสินค้า —"}</option>`;
-  return placeholder + items.map((p) =>
-    `<option value="${esc(p.id)}" ${p.id === row.productId ? "selected" : ""}>${esc(p.name)} · ${fmt(p.price)}฿</option>`).join("");
+// Open the chooser for basket row `key`, starting on the row's current group.
+function openChooser(key) {
+  chooserRow = rows.find((x) => x.key === key);
+  if (!chooserRow) return;
+  chooserGroup = groupOf(chooserRow);
+  $("chSearch").value = "";
+  renderChooser();
+  $("chooser").classList.add("open");
+  $("chList").scrollTop = 0;
 }
+function closeChooser() { $("chooser").classList.remove("open"); chooserRow = null; }
+$("chClose").onclick = closeChooser;
+$("chooser").addEventListener("click", (e) => { if (e.target === $("chooser")) closeChooser(); });
+$("chSearch").addEventListener("input", renderChooser);
+$("chChips").addEventListener("click", (e) => {
+  const g = e.target.closest("button")?.dataset.g;
+  if (g) { chooserGroup = g; $("chSearch").value = ""; renderChooser(); $("chList").scrollTop = 0; }
+});
+// Tap a product → confirm popup; "yes" sets it on the row and closes, "no" stays in the chooser.
+$("chList").addEventListener("click", async (e) => {
+  const id = e.target.closest("[data-pid]")?.dataset.pid;
+  const r = chooserRow;
+  if (!id || !r) return;
+  if (!(await confirmPick(id))) return;
+  r.productId = id;
+  r.group = chooserGroup === "all" ? undefined : chooserGroup;
+  closeChooser();
+  render();
+});
 
 // Row badge icons: camera = found in the photo, hand = added by hand.
 const ICON_CAMERA = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>`;
@@ -444,8 +504,7 @@ function render() {
     return `<div class="${cls}">
       ${badge}${thumb}
       <div class="name">
-        <select class="cat" data-key="${r.key}" data-role="group" aria-label="หมวด">${groupOptions(r)}</select>
-        <select data-key="${r.key}" data-role="product" aria-label="สินค้า">${productOptions(r)}</select>
+        <button class="choose" data-choose="${r.key}" aria-label="เลือกสินค้า"><span>${p ? `${esc(p.name)} · ${fmt(p.price)}฿` : "— ไม่แน่ใจ เลือกสินค้า —"}</span></button>
         <div class="sub">${sub}</div>${promoTag}</div>
       <div class="side">
         <div class="price">${p ? fmt(lineTotal) + " ฿" : "–"}</div>
@@ -502,25 +561,17 @@ function closePick(ok) {
 $("pickYes").onclick = () => closePick(true);
 $("pickNo").onclick = () => closePick(false);
 $("pick").addEventListener("click", (e) => { if (e.target === $("pick")) closePick(false); });
-document.addEventListener("keydown", (e) => { if (e.key === "Escape" && pickResolve) closePick(false); });
+document.addEventListener("keydown", (e) => {   // Esc closes the top-most popup only
+  if (e.key !== "Escape") return;
+  if (pickResolve) closePick(false);
+  else if ($("chooser").classList.contains("open")) closeChooser();
+});
 $("pickImg").onerror = () => { $("pickImg").style.display = "none"; $("pickNoImg").style.display = "grid"; };
 
-// Dropdown change in a basket row: group (only narrows the list) or product (confirmed via popup).
-$("list").addEventListener("change", async (e) => {
-  const key = Number(e.target.dataset.key);
-  const r = rows.find((x) => x.key === key);
-  if (!r) return;
-  if (e.target.dataset.role === "group") {   // only narrows the product list; the item stays as is
-    r.group = e.target.value;
-    render();
-    return;
-  }
-  const id = e.target.value || null;
-  if (id && await confirmPick(id)) r.productId = id;
-  render();   // on "no", this puts the dropdown back to what it was
-});
-// Basket row buttons: quantity −/+ and delete (deleted photo rows are remembered as false detections).
+// Basket row buttons: open the chooser, quantity −/+ and delete (deleted photo rows are remembered as false detections).
 $("list").addEventListener("click", (e) => {
+  const cb = e.target.closest("[data-choose]");
+  if (cb) { openChooser(Number(cb.dataset.choose)); return; }
   const qb = e.target.closest("[data-qty]");
   if (qb) {
     const r = rows.find((x) => x.key === Number(qb.dataset.key));
