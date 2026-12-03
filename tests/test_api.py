@@ -145,7 +145,7 @@ def test_log_appends_and_validates(client):
 def test_staff_page_served_without_html_extension(client):
     """/staff/ serves the staff page and /staff redirects to it."""
     r = client.get("/staff/")
-    assert r.status_code == 200 and "FWSHOP Staff" in r.text
+    assert r.status_code == 200 and "FitJai Staff" in r.text
     r = client.get("/staff", follow_redirects=False)
     assert r.status_code in (301, 307, 308) and r.headers["location"].endswith("/staff/")
 

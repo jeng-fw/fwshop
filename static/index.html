@@ -33,6 +33,28 @@
   .shoot::before { width: 192px; height: 192px; right: -40px; top: -40px; }
   .shoot::after { width: 128px; height: 128px; right: 64px; bottom: -64px; }
   .shoot > * { position: relative; }
+  /* "Bought before" strip: product cards, scrolls sideways. Tap = +1; the red badge shows how many are in the basket. */
+  .quick { margin: 0 0 16px; }
+  .quick[hidden] { display: none; }
+  .qhead { font-weight: 700; margin-bottom: 8px; }
+  .qhead small { font-weight: 400; color: var(--muted); font-size: 12px; margin-left: 6px; }
+  .qwrap { position: relative; }
+  .qrow { display: flex; gap: 10px; overflow-x: auto; padding: 4px 4px 8px; scrollbar-width: thin; scroll-behavior: smooth; }
+  /* ‹ › buttons for mouse users (a phone just swipes); hidden on touch screens. */
+  .qnav { display: none; position: absolute; top: 40%; transform: translateY(-50%); z-index: 2; width: 36px; height: 36px; border-radius: 50%;
+          border: 1px solid var(--line); background: var(--card); color: var(--ink); font-size: 20px; line-height: 1; cursor: pointer;
+          box-shadow: 0 2px 8px rgba(0,0,0,.2); }
+  .qnav:hover { background: var(--muted-bg); }
+  .qnav.prev { left: -10px; } .qnav.next { right: -10px; }
+  @media (hover: hover) and (pointer: fine) { .qnav { display: block; } }
+  .qnav[hidden] { display: none !important; }
+  .qrow .ccard { flex: none; width: 132px; position: relative; }
+  .qrow .ccard:active { transform: scale(.97); }
+  .qrow .ccard.added { border-color: var(--accent); }
+  .qlast { font-size: 12px; color: var(--muted); }
+  .qb { position: absolute; top: 4px; right: 4px; min-width: 26px; height: 26px; padding: 0 6px; border-radius: 13px; display: grid; place-items: center;
+        background: var(--accent); color: var(--accent-ink); font-size: 14px; font-weight: 700; box-shadow: 0 2px 6px rgba(0,0,0,.25); }
+  .qb[hidden] { display: none; }
   .shoot .ico { width: 64px; height: 64px; border-radius: 16px; display: grid; place-items: center; background: rgba(255,251,244,.15); }
   .shoot .ico svg { width: 32px; height: 32px; }
   .shoot .t { display: block; margin-top: 24px; font: 700 28px/1.25 var(--display); }
@@ -198,6 +220,16 @@
     <span class="d">วางของเรียงกัน</span>
   </label>
   <input id="cam" type="file" accept="image/*" capture="environment" hidden>
+
+  <!-- "Buy again": this device's recent baskets; one tap adds the whole basket (see renderQuick) -->
+  <div class="quick" id="quick" hidden>
+    <div class="qhead">🔁 เคยซื้อ<small>แตะเพื่อเพิ่ม แตะอีกครั้งเพิ่มอีก 1 ชิ้น</small></div>
+    <div class="qwrap">
+      <button class="qnav prev" id="qprev" aria-label="ก่อนหน้า" hidden>‹</button>
+      <div class="qrow" id="qrow"></div>
+      <button class="qnav next" id="qnext" aria-label="ถัดไป" hidden>›</button>
+    </div>
+  </div>
 
   <!-- Scan progress, notices, the photo with boxes, and the basket (#list, drawn by render) -->
   <div class="busy" id="busy">กำลังดูว่ามีอะไรบ้าง…</div>
@@ -497,11 +529,11 @@ const ICON_CAMERA = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" 
 const ICON_TRASH = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2m-9 0 1 14h8l1-14M10 11v5m4-5v5"/></svg>`;
 const ICON_HAND =`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11V5.5a1.5 1.5 0 0 1 3 0V11m0-2.5a1.5 1.5 0 0 1 3 0V11m0-1.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-.5a6 6 0 0 1-4.8-2.4L4.3 15a1.5 1.5 0 0 1 2.3-1.9L9 15.5"/></svg>`;
 
-// Add a product by hand; picking the same product again just bumps its quantity.
-function addManual(id) {
+// Add a product by hand (`n` pieces); picking the same product again just bumps its quantity.
+function addManual(id, n = 1) {
   const same = rows.find((r) => r.manual && r.productId === id);
-  if (same) same.qty = Math.min(99, (same.qty || 1) + 1);
-  else rows.push({ key: ++keySeq, productId: id, original: id, candidates: [], manual: true, qty: 1 });
+  if (same) same.qty = Math.min(99, (same.qty || 1) + n);
+  else rows.push({ key: ++keySeq, productId: id, original: id, candidates: [], manual: true, qty: n });
   render();
 }
 
@@ -618,6 +650,7 @@ function render() {
   $("confirm").disabled = rows.length === 0 || valid.length < rows.length;
   $("itemCount").textContent = rows.reduce((s, r) => s + (r.qty || 1), 0);
   $("itemCount").hidden = rows.length === 0;
+  updateQuickBadges();
 }
 
 // Ask the buyer to double-check a product they picked by hand (name, price, photo).
@@ -726,13 +759,77 @@ function showView() {
   $("v-scan").hidden = view !== "scan";
   $("v-prices").hidden = view !== "prices";
   document.querySelectorAll("#tabs a").forEach((a) => a.classList.toggle("on", a.dataset.view === view));
-  if (view === "prices") renderPrices();
+  if (view === "prices") renderPrices(); else renderQuick();
 }
 window.addEventListener("hashchange", showView);
 
 // Remembered per-device settings; localStorage may be unavailable, so always fall back to defaults.
 function pref(key, def) { try { return localStorage.getItem("fw_" + key) ?? def; } catch { return def; } }
 function setPref(key, v) { try { localStorage.setItem("fw_" + key, v); } catch {} }
+// ---------- buy again: the last baskets bought on this device (localStorage, no login needed) ----------
+const HISTORY_MAX = 20;   // baskets remembered (the "bought before" strip shows the products in them)
+// [{t: ms, items: [[productId, qty], …]}], newest first.
+function loadHistory() {
+  try { const h = JSON.parse(pref("history", "[]")); return Array.isArray(h) ? h : []; } catch { return []; }
+}
+// Remember the basket that was just confirmed; an identical earlier basket is replaced, so it moves to the front.
+function saveHistory() {
+  const qty = new Map();
+  for (const r of rows) if (r.productId) qty.set(r.productId, (qty.get(r.productId) || 0) + (r.manual ? (r.qty || 1) : 1));
+  if (!qty.size) return;
+  const items = [...qty].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));   // most pieces first
+  const same = (h) => JSON.stringify(h.items) === JSON.stringify(items);
+  setPref("history", JSON.stringify([{ t: Date.now(), items }, ...loadHistory().filter((h) => !same(h))].slice(0, HISTORY_MAX)));
+}
+const QUICK_MAX = 5;
+// Products bought before, as {id, last (pieces in the latest basket that had it)}: latest basket first, then older ones.
+// Products that are no longer sold are left out.
+function quickProducts() {
+  const seen = new Map();
+  for (const h of loadHistory()) for (const [id, q] of h.items) if (catalog[id] && !seen.has(id)) seen.set(id, { id, last: q });
+  return [...seen.values()].slice(0, QUICK_MAX);
+}
+// Draw the "bought before" cards (photo, name, price, "ครั้งก่อน ×5" and a basket-count badge).
+function renderQuick() {
+  $("qrow").innerHTML = quickProducts().map(({ id, last }) =>
+    cardHtml(catalog[id]).replace(/<\/button>\s*$/, `<div class="qlast">ครั้งก่อน ×${last}</div><span class="qb" hidden></span></button>`)).join("");
+  $("quick").hidden = !$("qrow").children.length;
+  updateQuickBadges();
+  updateQuickNav();
+}
+// Show on each card how many of that product are in the basket now (called after every render()).
+function updateQuickBadges() {
+  const inBasket = new Map();
+  for (const r of rows) if (r.productId) inBasket.set(r.productId, (inBasket.get(r.productId) || 0) + (r.manual ? (r.qty || 1) : 1));
+  for (const c of $("qrow").children) {
+    const n = inBasket.get(c.dataset.id) || 0, b = c.querySelector(".qb");
+    b.textContent = n; b.hidden = !n; c.classList.toggle("added", n > 0);
+  }
+}
+// Desktop scrolling: ‹ › buttons (shown only when there is more to see in that direction) and the mouse wheel.
+function updateQuickNav() {
+  const r = $("qrow");
+  $("qprev").hidden = r.scrollLeft < 4;
+  $("qnext").hidden = r.scrollLeft + r.clientWidth >= r.scrollWidth - 4;
+}
+$("qprev").onclick = () => $("qrow").scrollBy({ left: -$("qrow").clientWidth * 0.8 });
+$("qnext").onclick = () => $("qrow").scrollBy({ left: $("qrow").clientWidth * 0.8 });
+$("qrow").addEventListener("scroll", updateQuickNav, { passive: true });
+window.addEventListener("resize", updateQuickNav);
+$("qrow").addEventListener("wheel", (e) => {   // vertical wheel → sideways, unless the strip can't move that way
+  const r = $("qrow");
+  if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+  const max = r.scrollWidth - r.clientWidth;
+  if ((e.deltaY < 0 && r.scrollLeft <= 0) || (e.deltaY > 0 && r.scrollLeft >= max)) return;   // at an end: let the page scroll
+  e.preventDefault();
+  r.scrollLeft += e.deltaY;
+}, { passive: false });
+// Tap a card: add one piece of that product (quantity is then changed with − / + in the basket).
+$("qrow").addEventListener("click", (e) => {
+  const id = e.target.closest(".ccard")?.dataset.id;
+  if (id) addManual(id);
+});
+
 // Restore the price list's last category chip ("promo" is a valid pseudo-category) and sort.
 let priceCat = pref("price_cat", "");
 if (priceCat && !CATS[priceCat] && priceCat !== "promo") priceCat = "";
@@ -815,6 +912,7 @@ $("promoNote").addEventListener("click", (e) => { if (e.target === $("promoNote"
 // Send corrections and the log (fire-and-forget), then show the final amount.
 function finishCheckout() {
   const total = $("total").textContent;
+  saveHistory();
   // Items the buyer actively corrected go to the admin review queue (not straight into the
   // model). Untouched items are skipped so a hurried "confirm" can't teach a mistake.
   // Fire-and-forget; showing the total must never wait on or fail because of this.
