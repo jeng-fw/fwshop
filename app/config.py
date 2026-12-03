@@ -17,7 +17,7 @@ RETIRED_IDS = DATA_DIR / "retired_ids.txt"  # ids of deleted products; never han
 PROMOS_FILE = DATA_DIR / "promotions.json"  # promotions managed on the staff page
 REFS_DIR = DATA_DIR / "refs"            # refs/<product_id>/*.jpg  — reference photos per product
 GALLERY_CACHE = DATA_DIR / "gallery.npz"  # cached embeddings, rebuilt when refs change
-SCANS_DIR = DATA_DIR / "scans"           # every uploaded photo is kept here (future training data)
+SCANS_DIR = DATA_DIR / "scans"           # the most recent uploaded photos (SCANS_KEEP of them) live here
 PENDING_DIR = DATA_DIR / "pending"       # buyer corrections waiting for admin review
 LOG_FILE = DATA_DIR / "logs" / "checkouts.jsonl"  # what the system guessed vs what the buyer ended with
 MAX_PENDING = 2000                       # stop accepting buyer corrections past this (disk-spam guard)
@@ -26,6 +26,12 @@ MAX_PENDING = 2000                       # stop accepting buyer corrections past
 def _env(name, default, cast=str):
     """Setting `name` from the environment if set, else `default`; converted with `cast`."""
     return cast(os.environ.get(name, default))
+
+
+# How many recent scan photos to keep in data/scans/; older ones are deleted on each new scan.
+# A buyer's correction is cropped from its scan photo when they confirm, so keep a few more
+# than the number of people who may be checking out at the same time.
+SCANS_KEEP = _env("SCANS_KEEP", 5, int)
 
 
 # Zero-shot detector. owlv2 = more accurate, slower on CPU. owlvit-base-patch32 = fast.

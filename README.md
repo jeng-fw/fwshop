@@ -17,7 +17,8 @@ photo → OWLv2 (zero-shot, "where are items?") → crop each item
   approves (optionally with a different product) or rejects it in `/staff/` → "ตรวจ label". Only approved crops become references.
 - **Accuracy log.** Every confirmed scan appends guessed-vs-final to `data/logs/checkouts.jsonl`;
   `.venv\Scripts\python tools\accuracy_report.py` summarises it.
-- Every uploaded photo is kept in `data/scans/` so you can fine-tune later.
+- Only the 5 most recent uploaded photos are kept in `data/scans/` (`SCANS_KEEP`); older ones are deleted on each new scan.
+  Buyer corrections are cropped from the scan when the buyer confirms and saved separately in `data/pending/`, so they survive.
 
 ## Staff page
 

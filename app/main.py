@@ -226,6 +226,13 @@ def _run_models(im: Image.Image, client: str | None, seq: int):
     return dets, matches, t1 - t0, t2 - t1
 
 
+def _prune_scans():
+    """Delete all but the newest config.SCANS_KEEP photos in data/scans/ (by modified time)."""
+    files = sorted(config.SCANS_DIR.glob("*.jpg"), key=lambda f: f.stat().st_mtime, reverse=True)
+    for f in files[config.SCANS_KEEP:]:
+        f.unlink(missing_ok=True)
+
+
 @app.post("/api/scan")
 async def scan(request: Request, file: UploadFile = File(...),
                client_id: str = Form(""), seq: int = Form(0)):
@@ -247,7 +254,8 @@ async def scan(request: Request, file: UploadFile = File(...),
         _register_scan(client, seq)
     im = await _read_image(file)
     scan_id = uuid.uuid4().hex[:12]
-    im.save(config.SCANS_DIR / f"{scan_id}.jpg", quality=90)   # kept even if skipped: future training data
+    im.save(config.SCANS_DIR / f"{scan_id}.jpg", quality=90)   # saved even if the scan is skipped below
+    _prune_scans()
 
     if await request.is_disconnected():        # buyer cancelled before we started
         raise HTTPException(409, "superseded")
