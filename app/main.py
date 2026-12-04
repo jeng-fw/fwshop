@@ -656,6 +656,33 @@ def staff_update_product(pid: str, body: ProductPatch):
     return _product_info(products[pid])
 
 
+@app.put("/api/staff/products/{pid}/site-photo", dependencies=[Depends(staff)])
+async def staff_set_site_photo(pid: str, file: UploadFile = File(...)):
+    """Upload a product's catalog-style picture (like the website photo) and make it the thumbnail.
+
+    Saved as data/refs/<pid>/site.jpg, replacing any earlier site.* photo (and its gallery vectors),
+    and added to the live gallery like every reference photo. The file is used as-is (no auto-crop),
+    so it should be a clean single-product picture. Returns the product info.
+    """
+    _check_id(pid)
+    im = await _read_image(file)
+
+    def replace_site_photo():
+        for f in _ref_files(pid):
+            if f.stem.startswith("site"):
+                f.unlink()
+                with infer_lock:
+                    state["gallery"].remove(f"{pid}/{f.name}")
+        _add_reference(pid, im, "site.jpg")
+
+    await run_in_threadpool(replace_site_photo)
+    with file_lock:
+        products = dict(state["catalog"])
+        products[pid] = Product(**{**products[pid].to_dict(), "thumb": "site.jpg"})
+        _save_products(products)
+    return _product_info(products[pid])
+
+
 @app.delete("/api/staff/products/{pid}", dependencies=[Depends(staff)])
 def staff_delete_product(pid: str):
     """Hard delete — only for a product that was never used (e.g. created with a typo).

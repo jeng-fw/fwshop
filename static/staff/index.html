@@ -260,6 +260,15 @@
         <option value="drink">เครื่องดื่ม</option>
         <option value="supplement">Supplements</option>
       </select>
+      <!-- New product only: optional product picture. Saved as the website-style photo (refs/<id>/site.jpg):
+           it is the card picture AND one of the reference photos, so it must be a clean single-product picture. -->
+      <div id="eNewPic">
+        <label class="f">รูปสินค้า (ไม่บังคับ)</label>
+        <p class="sub">ใช้เป็นรูปปกบนการ์ด และเป็นรูปอ้างอิงเริ่มต้นสำหรับทายสินค้าด้วย · ใช้รูปสินค้าชิ้นเดียวบนพื้นเรียบ (เหมือนรูปจากเว็บ) ไม่ใช้รูปถ่ายรกพื้นหลัง</p>
+        <label class="btn ghost" for="eNewPicFile">🖼 เลือกรูป</label>
+        <input id="eNewPicFile" type="file" accept="image/*" hidden>
+        <img id="eNewPicPrev" class="thumb" alt="" hidden style="max-width:140px;margin-top:8px">
+      </div>
       <div class="msg" id="eMsg"></div>
       <div class="row2"><button class="btn" id="eSave">บันทึก</button></div>
       <div class="linkrow" id="ePhotosRow"><span class="sub" id="eStatus"></span><a class="sub" id="ePhotos">📷 รูปของสินค้านี้</a></div>
@@ -269,7 +278,11 @@
         <label class="f">รูปปก (รูปที่โชว์บนการ์ดสินค้า)</label>
         <p class="sub" id="eThumbHint"></p>
         <div class="grid pickgrid" id="eThumbs"></div>
-        <div class="row2"><button class="btn ghost" id="eThumbAuto">↺ ใช้อัตโนมัติ</button></div>
+        <div class="row2">
+          <label class="btn ghost" for="ePicFile">🖼 อัปโหลดรูปสินค้า (แทนรูปจากเว็บ)</label>
+          <input id="ePicFile" type="file" accept="image/*" hidden>
+          <button class="btn ghost" id="eThumbAuto">↺ ใช้อัตโนมัติ</button>
+        </div>
         <div class="msg" id="eThumbMsg"></div>
       </div>
 
@@ -839,6 +852,8 @@ function openEdit(id) {
   $("eMsg").className = "msg";
   $("eSave").textContent = id ? "บันทึก" : "เพิ่มสินค้า";
   $("eDanger").hidden = $("ePhotosRow").hidden = $("eThumbBox").hidden = !id;
+  $("eNewPic").hidden = !!id;           // the picture picker is for a NEW product
+  newPic = null; $("eNewPicFile").value = ""; $("eNewPicPrev").hidden = true;
   $("eConfirm").hidden = true;          // typed-confirmation box starts closed
   $("eConfirmText").value = "";
   $("eConfirmGo").disabled = true;
@@ -858,6 +873,7 @@ function openEdit(id) {
 
 // ---- thumbnail picker (manage form) ----
 let thumbFiles = [];   // this product's reference photos: [{file, kind}]
+let newPic = null;     // picture picked in the NEW-product form (a Blob), uploaded after the product is created
 // Which photo the card shows right now: the chosen one if it still exists, else the automatic one
 // (website photo first, then by name) — the same rule as /api/refimg on the server.
 function activeThumb(p) {
@@ -865,19 +881,48 @@ function activeThumb(p) {
   const auto = [...thumbFiles].sort((a, b) => (a.kind !== "site") - (b.kind !== "site") || a.file.localeCompare(b.file))[0];
   return auto ? auto.file : "";
 }
-// Draw the photo tiles with the current cover marked.
+// Send a product picture (shrunk Blob): the server stores it as refs/<id>/site.jpg (replacing the old website
+// photo) and makes it the thumbnail. Returns the product.
+async function uploadPic(id, blob) {
+  const fd = new FormData();
+  fd.append("file", blob, "product.jpg");
+  const p = await json(`/api/staff/products/${id}/site-photo`, { method: "PUT", body: fd });
+  products[id] = { ...products[id], ...p };
+  return p;
+}
+// New-product form: remember the chosen picture and show a preview.
+$("eNewPicFile").addEventListener("change", async (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  newPic = await shrink(f);
+  $("eNewPicPrev").src = URL.createObjectURL(newPic); $("eNewPicPrev").hidden = false;
+});
+// Edit form: upload a new product picture straight away.
+$("ePicFile").addEventListener("change", async (e) => {
+  const f = e.target.files[0], id = editing;
+  e.target.value = "";
+  if (!f) return;
+  $("eThumbMsg").className = "msg ok"; $("eThumbMsg").textContent = "กำลังอัปโหลด…";
+  try {
+    await uploadPic(id, await shrink(f));
+    await renderThumbs(id);
+    $("eThumbMsg").className = "msg ok"; $("eThumbMsg").textContent = "อัปโหลดแล้ว และตั้งเป็นรูปปกแล้ว";
+  } catch (err) { if (err.message !== "auth") { $("eThumbMsg").className = "msg err"; $("eThumbMsg").textContent = "ไม่สำเร็จ: " + err.message; } }
+});
+// Draw the photo tiles with the current cover (thumbnail) marked.
 async function renderThumbs(id) {
   $("eThumbMsg").className = "msg";
   let files;
   try { files = await json(`/api/staff/refs/${id}`); } catch { return; }
   if (editing !== id) return;   // HR moved on while the list was loading
+  const p = products[id];
   thumbFiles = files;
-  const p = products[id], cur = activeThumb(p), kind = { site: "รูปจากเว็บ", hr: "HR", buyer: "จากลูกค้า" };
-  $("eThumbHint").textContent = files.length
+  const cur = activeThumb(p), kind = { site: "รูปจากเว็บ", hr: "HR", buyer: "จากลูกค้า" };
+  $("eThumbHint").textContent = thumbFiles.length
     ? (p.thumb && cur === p.thumb ? "แตะรูปเพื่อเปลี่ยนรูปปก" : "ตอนนี้ใช้อัตโนมัติ · แตะรูปเพื่อเลือกเอง")
-    : "ยังไม่มีรูป — ถ่ายรูปสินค้านี้ก่อน (ลิงก์ \"รูปของสินค้านี้\" ด้านบน)";
+    : "ยังไม่มีรูป — อัปโหลดรูปสินค้าด้านล่าง หรือถ่ายรูปสินค้านี้ (ลิงก์ \"รูปของสินค้านี้\" ด้านบน)";
   $("eThumbAuto").hidden = !p.thumb;
-  $("eThumbs").innerHTML = files.map((f) => `<div class="ph ${f.file === cur ? "cur" : ""}" data-file="${esc(f.file)}" role="button" tabindex="0">
+  $("eThumbs").innerHTML = thumbFiles.map((f) => `<div class="ph ${f.file === cur ? "cur" : ""}" data-file="${esc(f.file)}" role="button" tabindex="0">
       <img alt=""><div><span>${kind[f.kind]}</span><span>${f.file === cur ? "✓ รูปปก" : ""}</span></div></div>`).join("");
   for (const el of $("eThumbs").querySelectorAll(".ph")) {
     imgSrc(`/api/staff/refimg/${id}/${encodeURIComponent(el.dataset.file)}`).then((u) => el.querySelector("img").src = u).catch(() => {});
@@ -919,6 +964,8 @@ $("eSave").onclick = async () => {
     } else {
       const p = await json("/api/staff/products", { method: "POST",
         headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      // The product exists now; a failed picture upload must not hide that, so it only warns.
+      if (newPic) await uploadPic(p.id, newPic).catch((err) => { if (err.message !== "auth") alert("สร้างสินค้าแล้ว แต่อัปโหลดรูปไม่สำเร็จ: " + err.message + "\nอัปโหลดใหม่ได้ในหน้าแก้ไขสินค้า"); });
       await loadProducts();
       // Next step for a new product is taking its photos; back from there returns to the list.
       location.replace(`#/product/${encodeURIComponent(p.id)}`);

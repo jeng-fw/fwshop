@@ -128,6 +128,32 @@ def test_staff_can_pick_the_thumbnail(client):
     assert client.patch("/api/staff/products/a01", headers=PIN, json={"name": "Apple 2"}).json()["thumb"] == ""
 
 
+def test_uploaded_product_picture_becomes_site_photo_and_thumbnail(client):
+    """An uploaded picture is stored in refs as site.jpg (gallery + thumbnail); uploading again replaces it."""
+    f = lambda c: {"file": ("p.jpg", _jpeg(c), "image/jpeg")}
+    assert client.put("/api/staff/products/a01/site-photo", files=f((255, 0, 0))).status_code == 401
+
+    r = client.put("/api/staff/products/a01/site-photo", headers=PIN, files=f((255, 0, 0)))
+    assert r.status_code == 200 and r.json()["thumb"] == "site.jpg" and r.json()["real_photos"] == 0
+    assert (config.REFS_DIR / "a01" / "site.jpg").is_file()
+    assert set(main.state["gallery"].labels) == {"a01"}                       # usable for matching like any ref
+    assert [x["kind"] for x in client.get("/api/staff/refs/a01", headers=PIN).json()] == ["site"]
+    assert _thumb_pixel(client, "a01")[0] > 200                               # red on the card
+
+    n = len(main.state["gallery"].labels)
+    (config.REFS_DIR / "a01" / "site.png").write_bytes(_jpeg())               # an older site photo, other extension
+    client.post("/api/rebuild", headers=PIN)
+    r = client.put("/api/staff/products/a01/site-photo", headers=PIN, files=f((0, 0, 255)))
+    assert r.status_code == 200
+    assert [x.name for x in config.REFS_DIR.joinpath("a01").iterdir()] == ["site.jpg"]   # old site.* photos are gone
+    assert len(main.state["gallery"].labels) == n                             # and so are their vectors
+    assert _thumb_pixel(client, "a01")[2] > 200                               # now blue
+
+    assert client.put("/api/staff/products/zz9/site-photo", headers=PIN, files=f((0, 0, 0))).status_code == 400
+    assert client.put("/api/staff/products/a01/site-photo", headers=PIN,
+                      files={"file": ("x.jpg", b"not an image", "image/jpeg")}).status_code == 400
+
+
 def test_preview_shows_boxes_and_saves_nothing(client):
     """The preview lists boxes biggest first and leaves no file and no gallery vectors behind."""
     r = client.post("/api/staff/ref/preview", headers=PIN, files={"file": ("x.jpg", _jpeg(), "image/jpeg")})

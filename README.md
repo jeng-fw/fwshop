@@ -28,6 +28,9 @@ photo → OWLv2 (zero-shot, "where are items?") → crop each item
 
 - **Thumbnail:** in a product's edit form, tap one of its photos to use it as the card picture (saved in the `thumb` column of
   `catalog.csv`). "ใช้อัตโนมัติ" goes back to the default (website photo first); if the chosen photo is deleted the default is used.
+  You can also upload a product picture (when creating a product, or later in the edit form). It is stored like the website photo,
+  as `data/refs/<id>/site.jpg` (replacing the old `site.*`), so it is both the card picture and a reference photo used for matching —
+  upload a clean single-product picture, not a cluttered snapshot.
 - **Hide** a product that's no longer sold: buyers don't see it and it's never guessed, but its photos and history stay. Unhide to sell it again.
 - **Delete** is only allowed for a product that was never used (no real photos, no log entries, nothing pending), e.g. a typo. Deleted ids are kept in `data/retired_ids.txt` and never reused.
 - Product ids are 4-digit SKUs (`0001`, `0002`, …) in one running sequence. The id says nothing about
