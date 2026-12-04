@@ -87,6 +87,10 @@
   .ph img { display: block; width: 100%; aspect-ratio: 1; object-fit: contain; background: #fafafa; }
   .ph div { display: flex; justify-content: space-between; align-items: center; padding: 4px 8px; font-size: 12px; color: var(--muted); }
   .ph button { border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; }
+  /* Thumbnail picker (manage form): tap a photo; the current cover has a green frame. */
+  .pickgrid .ph { cursor: pointer; border: 2px solid var(--line); }
+  .pickgrid .ph.cur { border-color: var(--ok); }
+  .pickgrid .ph.cur div { background: var(--ok-bg); color: var(--ok); font-weight: 700; }
   /* Admin review cards. */
   .review { display: grid; grid-template-columns: 120px 1fr; gap: 12px; margin-bottom: 10px; }
   .review img { width: 120px; height: 120px; object-fit: contain; background: #fafafa; border-radius: 8px; border: 1px solid var(--line); }
@@ -259,6 +263,15 @@
       <div class="msg" id="eMsg"></div>
       <div class="row2"><button class="btn" id="eSave">บันทึก</button></div>
       <div class="linkrow" id="ePhotosRow"><span class="sub" id="eStatus"></span><a class="sub" id="ePhotos">📷 รูปของสินค้านี้</a></div>
+
+      <!-- Thumbnail: tap one of the product's photos to use it on the product cards -->
+      <div id="eThumbBox">
+        <label class="f">รูปปก (รูปที่โชว์บนการ์ดสินค้า)</label>
+        <p class="sub" id="eThumbHint"></p>
+        <div class="grid pickgrid" id="eThumbs"></div>
+        <div class="row2"><button class="btn ghost" id="eThumbAuto">↺ ใช้อัตโนมัติ</button></div>
+        <div class="msg" id="eThumbMsg"></div>
+      </div>
 
       <div class="danger" id="eDanger">
         <div class="row2">
@@ -477,7 +490,7 @@ async function route() {
 // One product card (photo, id · category, name, price, optional status pill) linking to `href`.
 function prodCard(p, href, pill = "") {
   return `<a class="ccard ${p.hidden ? "hidden" : ""}" href="${href}" data-id="${esc(p.id)}">
-    <img class="thumb" src="/api/refimg/${esc(p.id)}" alt="" loading="lazy" decoding="async" onerror="this.style.visibility='hidden'">
+    <img class="thumb" src="/api/refimg/${esc(p.id)}?v=${encodeURIComponent(p.thumb || "")}" alt="" loading="lazy" decoding="async" onerror="this.style.visibility='hidden'">
     <div class="ccat">${esc(p.id)} · ${CAT[p.category] || esc(p.category)}</div>
     <div class="cname">${esc(p.name)}</div>
     <div class="cprice">${fmt(p.price)} ฿</div>
@@ -825,7 +838,7 @@ function openEdit(id) {
   $("eCat").value = p.category;
   $("eMsg").className = "msg";
   $("eSave").textContent = id ? "บันทึก" : "เพิ่มสินค้า";
-  $("eDanger").hidden = $("ePhotosRow").hidden = !id;
+  $("eDanger").hidden = $("ePhotosRow").hidden = $("eThumbBox").hidden = !id;
   $("eConfirm").hidden = true;          // typed-confirmation box starts closed
   $("eConfirmText").value = "";
   $("eConfirmGo").disabled = true;
@@ -838,9 +851,56 @@ function openEdit(id) {
     $("eDeleteWhy").textContent = why.length
       ? `ลบถาวรไม่ได้ เพราะ${why.join(", ")} — ใช้ "ซ่อน" แทน ประวัติและรูปจะยังอยู่ครบ`
       : "ลบถาวรได้ เพราะสินค้านี้ยังไม่เคยถูกใช้งาน (รหัสนี้จะไม่ถูกนำกลับมาใช้อีก)";
+    renderThumbs(id);
   }
   $("eName").focus();
 }
+
+// ---- thumbnail picker (manage form) ----
+let thumbFiles = [];   // this product's reference photos: [{file, kind}]
+// Which photo the card shows right now: the chosen one if it still exists, else the automatic one
+// (website photo first, then by name) — the same rule as /api/refimg on the server.
+function activeThumb(p) {
+  if (p.thumb && thumbFiles.some((f) => f.file === p.thumb)) return p.thumb;
+  const auto = [...thumbFiles].sort((a, b) => (a.kind !== "site") - (b.kind !== "site") || a.file.localeCompare(b.file))[0];
+  return auto ? auto.file : "";
+}
+// Draw the photo tiles with the current cover marked.
+async function renderThumbs(id) {
+  $("eThumbMsg").className = "msg";
+  let files;
+  try { files = await json(`/api/staff/refs/${id}`); } catch { return; }
+  if (editing !== id) return;   // HR moved on while the list was loading
+  thumbFiles = files;
+  const p = products[id], cur = activeThumb(p), kind = { site: "รูปจากเว็บ", hr: "HR", buyer: "จากลูกค้า" };
+  $("eThumbHint").textContent = files.length
+    ? (p.thumb && cur === p.thumb ? "แตะรูปเพื่อเปลี่ยนรูปปก" : "ตอนนี้ใช้อัตโนมัติ · แตะรูปเพื่อเลือกเอง")
+    : "ยังไม่มีรูป — ถ่ายรูปสินค้านี้ก่อน (ลิงก์ \"รูปของสินค้านี้\" ด้านบน)";
+  $("eThumbAuto").hidden = !p.thumb;
+  $("eThumbs").innerHTML = files.map((f) => `<div class="ph ${f.file === cur ? "cur" : ""}" data-file="${esc(f.file)}" role="button" tabindex="0">
+      <img alt=""><div><span>${kind[f.kind]}</span><span>${f.file === cur ? "✓ รูปปก" : ""}</span></div></div>`).join("");
+  for (const el of $("eThumbs").querySelectorAll(".ph")) {
+    imgSrc(`/api/staff/refimg/${id}/${encodeURIComponent(el.dataset.file)}`).then((u) => el.querySelector("img").src = u).catch(() => {});
+  }
+}
+// Save the choice ("" = automatic), then redraw.
+async function setThumb(file) {
+  const id = editing;
+  try {
+    const p = await json(`/api/staff/products/${id}`, { method: "PATCH",
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ thumb: file }) });
+    products[id] = { ...products[id], ...p };
+    await renderThumbs(id);
+    $("eThumbMsg").className = "msg ok"; $("eThumbMsg").textContent = file ? "ตั้งรูปปกแล้ว" : "กลับไปใช้อัตโนมัติแล้ว";
+  } catch (err) { if (err.message !== "auth") { $("eThumbMsg").className = "msg err"; $("eThumbMsg").textContent = "ไม่สำเร็จ: " + err.message; } }
+}
+const pickThumb = (e) => {
+  const t = e.target.closest(".ph");
+  if (t && (e.type === "click" || e.key === "Enter" || e.key === " ")) { e.preventDefault(); setThumb(t.dataset.file); }
+};
+$("eThumbs").addEventListener("click", pickThumb);
+$("eThumbs").addEventListener("keydown", pickThumb);
+$("eThumbAuto").onclick = () => setThumb("");
 // Green/orange message under the product form.
 function editMsg(ok, text) { $("eMsg").className = ok ? "msg ok" : "msg err"; $("eMsg").textContent = text; }
 // Save the product form: PATCH an existing product, or POST a new one and go take its photos.

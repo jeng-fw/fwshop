@@ -95,6 +95,39 @@ def test_hr_photo_is_cropped_saved_listed_and_deletable(client):
     assert not saved.exists() and len(main.state["gallery"].labels) == 0
 
 
+def _thumb_pixel(client, pid):
+    """Colour of the top-left pixel of the product's public thumbnail."""
+    r = client.get(f"/api/refimg/{pid}")
+    assert r.status_code == 200
+    return Image.open(io.BytesIO(r.content)).getpixel((5, 5))
+
+
+def test_staff_can_pick_the_thumbnail(client):
+    """The chosen photo becomes the thumbnail, survives a reload, resets to automatic, and rejects strangers."""
+    d = config.REFS_DIR / "a01"
+    d.mkdir()
+    Image.new("RGB", (80, 80), (255, 0, 0)).save(d / "hr_a.jpg")    # automatic pick (first by name)
+    Image.new("RGB", (80, 80), (0, 0, 255)).save(d / "hr_b.jpg")
+    assert _thumb_pixel(client, "a01")[0] > 200                      # red = automatic
+
+    r = client.patch("/api/staff/products/a01", headers=PIN, json={"thumb": "hr_b.jpg"})
+    assert r.status_code == 200 and r.json()["thumb"] == "hr_b.jpg"
+    assert _thumb_pixel(client, "a01")[2] > 200                      # blue = chosen
+    from app.catalog import load_catalog
+    assert load_catalog(config.CATALOG_CSV)["a01"].thumb == "hr_b.jpg"   # persisted in catalog.csv
+
+    assert client.patch("/api/staff/products/a01", headers=PIN, json={"thumb": "nope.jpg"}).status_code == 400
+    assert client.patch("/api/staff/products/a01", headers=PIN, json={"thumb": "../x.jpg"}).status_code == 400
+    assert _thumb_pixel(client, "a01")[2] > 200                      # a refused change keeps the old choice
+
+    (d / "hr_b.jpg").unlink()                                        # chosen photo deleted -> automatic again
+    assert _thumb_pixel(client, "a01")[0] > 200
+
+    client.patch("/api/staff/products/a01", headers=PIN, json={"thumb": ""})
+    assert main.state["catalog"]["a01"].thumb == ""
+    assert client.patch("/api/staff/products/a01", headers=PIN, json={"name": "Apple 2"}).json()["thumb"] == ""
+
+
 def test_preview_shows_boxes_and_saves_nothing(client):
     """The preview lists boxes biggest first and leaves no file and no gallery vectors behind."""
     r = client.post("/api/staff/ref/preview", headers=PIN, files={"file": ("x.jpg", _jpeg(), "image/jpeg")})

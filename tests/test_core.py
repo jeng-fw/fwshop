@@ -161,11 +161,13 @@ from app.catalog import Product, next_product_id, save_catalog  # noqa: E402
 def test_catalog_roundtrip_keeps_thai_and_hidden(tmp_path):
     """save_catalog -> load_catalog keeps Thai names and the hidden flag; integer prices stay integers."""
     f = tmp_path / "c.csv"
-    prods = {"s01": Product("s01", "ขนม ทดสอบ", 15, "snack"), "d01": Product("d01", "น้ำ", 7.5, "drink", hidden=True)}
+    prods = {"s01": Product("s01", "ขนม ทดสอบ", 15, "snack"),
+             "d01": Product("d01", "น้ำ", 7.5, "drink", hidden=True, thumb="hr_1.jpg")}
     save_catalog(f, prods)
     back = load_catalog(f)
     assert back == prods
-    assert f.read_text(encoding="utf-8-sig").splitlines()[1] == "s01,ขนม ทดสอบ,15,snack,"
+    lines = f.read_text(encoding="utf-8-sig").splitlines()
+    assert lines[1] == "s01,ขนม ทดสอบ,15,snack,," and lines[2] == "d01,น้ำ,7.5,drink,1,hr_1.jpg"
 
 
 def test_next_product_id_is_running_number_and_skips_retired():

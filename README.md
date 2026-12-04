@@ -26,6 +26,8 @@ photo → OWLv2 (zero-shot, "where are items?") → crop each item
 `/staff/` has three tabs, each with its own URL so the phone's back button works:
 `#/products` (HR photos), `#/review` (approve buyer corrections), `#/manage` (add / edit / hide products).
 
+- **Thumbnail:** in a product's edit form, tap one of its photos to use it as the card picture (saved in the `thumb` column of
+  `catalog.csv`). "ใช้อัตโนมัติ" goes back to the default (website photo first); if the chosen photo is deleted the default is used.
 - **Hide** a product that's no longer sold: buyers don't see it and it's never guessed, but its photos and history stay. Unhide to sell it again.
 - **Delete** is only allowed for a product that was never used (no real photos, no log entries, nothing pending), e.g. a typo. Deleted ids are kept in `data/retired_ids.txt` and never reused.
 - Product ids are 4-digit SKUs (`0001`, `0002`, …) in one running sequence. The id says nothing about

@@ -415,15 +415,19 @@ def _product_info(p: Product) -> dict:
 def ref_image(pid: str):
     """Public thumbnail of a product (buyer page, price list, popup, staff lists).
 
-    Serves the website photo (site.*) when there is one, otherwise the first office photo.
+    Serves the photo staff picked for the product (Product.thumb) if it still exists; otherwise
+    the website photo (site.*) when there is one, else the first office photo.
     """
     _check_id(pid)
     files = _ref_files(pid)
-    # Prefer the clean catalog photo for the thumbnail.
-    files.sort(key=lambda f: (not f.stem.startswith("site"), f.name))
-    if not files:
-        raise HTTPException(404, "no reference image")
-    f = files[0]
+    chosen = state["catalog"][pid].thumb
+    f = next((x for x in files if chosen and x.name == chosen), None)
+    if f is None:
+        # Automatic: prefer the clean catalog photo.
+        files.sort(key=lambda x: (not x.stem.startswith("site"), x.name))
+        if not files:
+            raise HTTPException(404, "no reference image")
+        f = files[0]
     return Response(_thumb_jpeg(str(f), f.stat().st_mtime_ns), media_type="image/jpeg")
 
 
@@ -562,6 +566,7 @@ class ProductPatch(BaseModel):
     price: float | None = Field(default=None, gt=0, lt=100000)
     category: str | None = None
     hidden: bool | None = None
+    thumb: str | None = Field(default=None, max_length=96)   # reference photo file; "" = back to automatic
 
 
 def _retired_ids() -> set[str]:
@@ -629,14 +634,17 @@ def staff_create_product(body: ProductIn):
 
 @app.patch("/api/staff/products/{pid}", dependencies=[Depends(staff)])
 def staff_update_product(pid: str, body: ProductPatch):
-    """Edit name / price / category, or hide / unhide a product. The id never changes.
+    """Edit name / price / category / thumbnail, or hide / unhide a product. The id never changes.
 
     Hidden products disappear from the buyer page and are never guessed by /api/scan,
-    but keep their photos and history.
+    but keep their photos and history. `thumb` must name one of the product's reference
+    photos (400 otherwise); "" clears the choice.
     """
     _check_id(pid)
     _check_category(body.category)
     changes = body.model_dump(exclude_none=True)
+    if changes.get("thumb") and changes["thumb"] not in {f.name for f in _ref_files(pid)}:
+        raise HTTPException(400, "no such photo for this product")
     if "name" in changes:
         changes["name"] = changes["name"].strip()
         if not changes["name"]:
