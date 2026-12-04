@@ -12,7 +12,8 @@ photo → OWLv2 (zero-shot, "where are items?") → crop each item
 
 - **No training needed.** To add a product, add a row in `data/catalog.csv` and put 1+ photos in `data/refs/<id>/`.
 - **HR reference photos.** `/staff/` → "ถ่ายรูปสินค้า": pick a product, shoot it alone from several sides;
-  the product is cropped out automatically and used immediately. Products with the fewest real photos are listed first.
+  the page draws the detected boxes on the photo, HR confirms which one is the product (or retakes), and only then
+  is the crop saved and used immediately. If nothing is detected the photo is not saved. Products with the fewest real photos are listed first.
 - **Buyer corrections are reviewed.** When a buyer fixes an item, the crop goes to `data/pending/`. The admin
   approves (optionally with a different product) or rejects it in `/staff/` → "ตรวจ label". Only approved crops become references.
 - **Accuracy log.** Every confirmed scan appends guessed-vs-final to `data/logs/checkouts.jsonl`;

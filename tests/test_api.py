@@ -95,6 +95,68 @@ def test_hr_photo_is_cropped_saved_listed_and_deletable(client):
     assert not saved.exists() and len(main.state["gallery"].labels) == 0
 
 
+def test_preview_shows_boxes_and_saves_nothing(client):
+    """The preview lists boxes biggest first and leaves no file and no gallery vectors behind."""
+    r = client.post("/api/staff/ref/preview", headers=PIN, files={"file": ("x.jpg", _jpeg(), "image/jpeg")})
+    assert r.status_code == 200
+    d = r.json()
+    assert (d["width"], d["height"]) == (400, 300) and len(d["boxes"]) == 2
+    big, small = (b["box"] for b in d["boxes"])
+    assert (big[2] - big[0]) > (small[2] - small[0])
+    assert not list(config.REFS_DIR.rglob("*.jpg")) and len(main.state["gallery"].labels) == 0
+    assert client.post("/api/staff/ref/preview", files={"file": ("x.jpg", _jpeg(), "image/jpeg")}).status_code == 401
+
+
+def test_hr_confirmed_box_is_the_one_cropped(client):
+    """When HR picks a box, exactly that region is saved (not the biggest one)."""
+    r = client.post("/api/staff/ref", headers=PIN, files={"file": ("x.jpg", _jpeg(), "image/jpeg")},
+                    data={"product_id": "a01", "x0": 80, "y0": 60, "x1": 120, "y1": 90})
+    assert r.status_code == 200 and r.json()["auto_cropped"] is False
+    with Image.open(config.REFS_DIR / "a01" / r.json()["file"]) as im:
+        assert im.width < 60 and im.height < 45   # the small 40x30 box + padding
+
+
+def test_bad_hr_box_is_refused(client):
+    """A partial, tiny or non-finite box is a 400 and nothing is saved."""
+    f = {"file": ("x.jpg", _jpeg(), "image/jpeg")}
+    for extra in ({"x0": 10, "y0": 10}, {"x0": 10, "y0": 10, "x1": 12, "y1": 12},
+                  {"x0": "nan", "y0": 0, "x1": 100, "y1": 100}):
+        r = client.post("/api/staff/ref", headers=PIN, files=f, data={"product_id": "a01", **extra})
+        assert r.status_code == 400
+    assert not list(config.REFS_DIR.rglob("*.jpg")) and len(main.state["gallery"].labels) == 0
+
+
+def test_photo_without_a_detected_product_is_not_saved(client):
+    """No box given and nothing detected -> 422; the whole photo is never kept as a reference."""
+    class Nothing:
+        def detect(self, image, threshold=None, max_area=0.6):
+            return []
+
+    main.state["detector"] = Nothing()
+    r = client.post("/api/staff/ref", headers=PIN, data={"product_id": "a01"},
+                    files={"file": ("x.jpg", _jpeg(), "image/jpeg")})
+    assert r.status_code == 422
+    assert not list(config.REFS_DIR.rglob("*.jpg")) and len(main.state["gallery"].labels) == 0
+
+
+def test_live_reference_is_trimmed_like_the_startup_build(client):
+    """A photo added at runtime is embedded border-trimmed, the same as Gallery.build() does."""
+    seen = []
+
+    class Recording(FakeEmbedder):
+        def embed(self, images, batch_size=16):
+            seen.extend(images)
+            return super().embed(images)
+
+    main.state["embedder"] = Recording()
+    im = Image.new("RGB", (400, 400), "white")
+    im.paste(Image.new("RGB", (100, 100), (200, 30, 30)), (150, 150))   # product on a plain white border
+    main._add_reference("a01", im, "hr_test.jpg")
+    assert seen[0].width < 200 and seen[0].height < 200   # first augmentation = trimmed original
+    with Image.open(config.REFS_DIR / "a01" / "hr_test.jpg") as saved:
+        assert saved.size == (400, 400)                  # the saved file itself stays untouched
+
+
 def test_ref_file_paths_cannot_escape(client):
     """File names with path tricks or unknown products are refused."""
     assert client.get("/api/staff/refimg/a01/..%5Csecret", headers=PIN).status_code in (400, 404)

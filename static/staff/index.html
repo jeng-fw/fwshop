@@ -110,6 +110,12 @@
   .sheet .chips { margin: 0; }
   .sheet .cgrid { margin-top: 0; overflow-y: auto; scrollbar-gutter: stable; flex: 1 1 auto; min-height: 0; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
   .ccard.cur { border: 2px solid var(--accent); padding: 7px; }
+  /* Confirm-the-crop popup (HR photo): the photo with the detected boxes; the chosen box is green. */
+  .stage { position: relative; align-self: center; max-width: 100%; line-height: 0; }
+  .stage img { display: block; max-width: 100%; max-height: 52vh; border-radius: 8px; }
+  .bx { position: absolute; padding: 0; background: transparent; cursor: pointer; border: 3px solid #fff;
+        outline: 2px solid rgba(0,0,0,.55); border-radius: 4px; }
+  .bx.on { border-color: var(--ok); background: rgba(15,157,88,.18); }
   /* Inline success/error messages; edit-form extras (danger zone, link row). */
   .msg { padding: 10px 12px; border-radius: 10px; font-size: 14px; margin: 10px 0; display: none; }
   .msg.ok { background: var(--ok-bg); color: var(--ok); display: block; }
@@ -349,6 +355,19 @@
   </div>
 </div>
 
+<!-- HR photo: confirm which box is the product before anything is saved -->
+<div class="modal" id="shot" role="dialog" aria-modal="true" aria-labelledby="shotTitle">
+  <div class="sheet">
+    <div class="chhead"><span id="shotTitle"></span></div>
+    <div class="stage" id="stage"><img id="shotImg" alt=""></div>
+    <div class="sub" id="shotHint"></div>
+    <div class="row2">
+      <button class="btn ghost" id="shotRetake">ถ่ายใหม่ (ไม่บันทึก)</button>
+      <button class="btn red" id="shotUse">ใช้รูปนี้</button>
+    </div>
+  </div>
+</div>
+
 <script>
 /*
  * FitJai staff page — for HR (reference photos) and the admin (review, products, promotions).
@@ -370,7 +389,7 @@
  *   promos      promotions with status / label / overlap warnings from the server
  *   catFilter   category chip shared by the HR and manage lists
  *
- * API used: /api/staff/check, /api/staff/products, /api/staff/refs, /api/staff/refimg, /api/staff/ref,
+ * API used: /api/staff/check, /api/staff/products, /api/staff/refs, /api/staff/refimg, /api/staff/ref (+ /preview),
  *           /api/staff/pending (+ /image, /approve, /reject), /api/staff/promos, /api/refimg (thumbnails)
  */
 const $ = (id) => document.getElementById(id);
@@ -571,26 +590,91 @@ $("photos").addEventListener("click", async (e) => {
   await api(`/api/staff/ref/${current}/${encodeURIComponent(f)}`, { method: "DELETE" });
   renderPhotos();
 });
-// HR took photos: upload one by one (the server crops the product), then report how many worked.
+// Shrink a phone photo before upload (the server downsizes to 1280 px anyway, MAX_IMAGE_SIDE).
+// createImageBitmap applies the EXIF rotation. If the browser can't decode the file, send it unchanged.
+async function shrink(file, side = 1280) {
+  try {
+    const bmp = await createImageBitmap(file);
+    const k = Math.min(1, side / Math.max(bmp.width, bmp.height));
+    const c = document.createElement("canvas");
+    c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+    c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+    bmp.close?.();
+    return await new Promise((res) => c.toBlob((b) => res(b || file), "image/jpeg", 0.92));
+  } catch { return file; }
+}
+// Popup: the photo with the boxes the detector found. HR taps the one that is the product (the biggest
+// is pre-selected). Resolves the chosen [x0,y0,x1,y1], or null when HR retakes (nothing is saved).
+function confirmShot(blob, info, label) {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(blob);
+    const dets = info.boxes;   // biggest first, in info.width x info.height pixels
+    let sel = dets.length ? 0 : -1;
+    $("shotTitle").textContent = label;
+    $("shotImg").src = url;
+    $("stage").querySelectorAll(".bx").forEach((el) => el.remove());
+    // Smaller boxes come later in the DOM, so they sit on top and stay tappable.
+    const els = dets.map((d, i) => {
+      const [x0, y0, x1, y1] = d.box, el = document.createElement("button");
+      el.type = "button"; el.className = "bx"; el.setAttribute("aria-label", `กรอบที่ ${i + 1}`);
+      Object.assign(el.style, { left: x0 / info.width * 100 + "%", top: y0 / info.height * 100 + "%",
+        width: (x1 - x0) / info.width * 100 + "%", height: (y1 - y0) / info.height * 100 + "%" });
+      el.onclick = () => { sel = i; paint(); };
+      $("stage").append(el);
+      return el;
+    });
+    const paint = () => {
+      els.forEach((el, i) => el.classList.toggle("on", i === sel));
+      $("shotUse").disabled = sel < 0;
+      $("shotHint").textContent = !dets.length ? "หาตัวสินค้าไม่เจอ — ถ่ายใหม่ให้เห็นสินค้าชัด พื้นหลังโล่ง"
+        : "แตะกรอบสีเขียวให้ตรงกับตัวสินค้า ถ้าไม่มีกรอบไหนถูกให้ถ่ายใหม่";
+    };
+    const done = (v) => { $("shot").classList.remove("open"); URL.revokeObjectURL(url); resolve(v); };
+    $("shotUse").onclick = () => done(dets[sel].box);
+    $("shotRetake").onclick = () => done(null);
+    paint();
+    $("shot").classList.add("open");
+  });
+}
+// Leaving the screen (phone back button) while the popup is open counts as "retake".
+window.addEventListener("hashchange", () => { if ($("shot").classList.contains("open")) $("shotRetake").click(); });
+
+// HR took photos. For each one: the server finds the product → HR confirms the box → only then it is saved.
 $("cam").addEventListener("change", async (e) => {
   const files = [...e.target.files];
   e.target.value = "";
   if (!files.length) return;
-  let ok = 0, noBox = 0, fail = 0;
+  // Fix the product now: `current` changes if HR leaves this screen while photos are still being handled.
+  const pid = current;
+  const here = () => current === pid && !$("v-product").hidden;   // still looking at this product?
+  const say = (cls, text) => { $("upMsg").className = "msg " + cls; $("upMsg").textContent = text; };
+  let ok = 0, skipped = 0, fail = 0;
   for (const [i, file] of files.entries()) {
-    $("upMsg").className = "msg ok";
-    $("upMsg").textContent = `กำลังบันทึก ${i + 1} / ${files.length}…`;
-    const fd = new FormData();
-    fd.append("product_id", current); fd.append("file", file);
+    if (!here()) break;
+    const n = files.length > 1 ? ` ${i + 1} / ${files.length}` : "";
+    say("ok", `กำลังหาตัวสินค้า${n}…`);
     try {
-      const r = await json("/api/staff/ref", { method: "POST", body: fd });
-      ok++; if (!r.auto_cropped) noBox++;
+      const blob = await shrink(file);
+      const fd = new FormData();
+      fd.append("file", blob, "photo.jpg");
+      const info = await json("/api/staff/ref/preview", { method: "POST", body: fd });
+      const box = await confirmShot(blob, info, `ยืนยันรูปที่${n || " 1"} · ${products[pid]?.name || pid}`);
+      if (!box) { skipped++; continue; }
+      say("ok", `กำลังบันทึก${n}…`);
+      const fd2 = new FormData();
+      fd2.append("product_id", pid); fd2.append("file", blob, "photo.jpg");
+      ["x0", "y0", "x1", "y1"].forEach((k, j) => fd2.append(k, box[j]));
+      await json("/api/staff/ref", { method: "POST", body: fd2 });
+      ok++;
     } catch (err) { if (err.message === "auth") return; fail++; }
   }
-  $("upMsg").className = fail || noBox ? "msg err" : "msg ok";
-  $("upMsg").textContent = `บันทึกแล้ว ${ok} รูป` +
-    (noBox ? ` · ${noBox} รูปหาตัวสินค้าไม่เจอ เก็บทั้งรูปไว้ (ถ้าพื้นหลังรกควรลบแล้วถ่ายใหม่)` : "") +
-    (fail ? ` · ไม่สำเร็จ ${fail} รูป` : "");
+  const summary = `บันทึกแล้ว ${ok} รูป` + (skipped ? ` · ไม่ใช้ ${skipped} รูป` : "") + (fail ? ` · ไม่สำเร็จ ${fail} รูป` : "");
+  if (!here()) {
+    if (ok || fail) alert(`${products[pid]?.name || pid}: ${summary}`);
+    loadProducts().then(() => { if (!$("v-products").hidden) renderProducts(); });   // refresh photo counts
+    return;
+  }
+  say(fail ? "err" : "ok", summary);
   renderPhotos();
 });
 

@@ -26,6 +26,7 @@ Sections (in file order):
 import hmac
 import io
 import json
+import math
 import re
 import threading
 import time
@@ -152,12 +153,15 @@ def _add_reference(product_id: str, crop: Image.Image, filename: str):
 
     Writes data/refs/<product_id>/<filename>. The gallery entry is tagged "<id>/<filename>" so
     the photo can be removed again later. data/gallery.npz is refreshed on the next startup.
+
+    The file is saved as-is, but the vectors come from the border-trimmed photo, exactly like
+    Gallery.build() does at startup, so matching doesn't change after a restart.
     """
     out_dir = config.REFS_DIR / product_id
     out_dir.mkdir(parents=True, exist_ok=True)
     crop.save(out_dir / filename, quality=92)
     with infer_lock:
-        vecs = state["embedder"].embed(_augment(crop))
+        vecs = state["embedder"].embed(_augment(trim_background(crop)))
         state["gallery"].add(vecs, product_id, f"{product_id}/{filename}")
 
 
@@ -452,26 +456,57 @@ def _detect_closeup(im: Image.Image):
         return state["detector"].detect(im, max_area=0.95)
 
 
+def _box_area(d: dict) -> float:
+    """Area of a detection {"box": [x0, y0, x1, y1], ...}."""
+    b = d["box"]
+    return (b[2] - b[0]) * (b[3] - b[1])
+
+
+@app.post("/api/staff/ref/preview", dependencies=[Depends(staff)])
+async def staff_ref_preview(file: UploadFile = File(...)):
+    """Step 1 of an HR photo: show where the product seems to be. Nothing is saved or learned.
+
+    Returns {width, height, boxes: [{box, score}]} — boxes biggest first, in the pixel space of the
+    returned width/height (the photo after the same downscale /api/staff/ref applies). The staff
+    page draws them on the photo; HR picks one (or retakes) and sends the same photo to /api/staff/ref.
+    """
+    im = await _read_image(file)
+    dets = await run_in_threadpool(_detect_closeup, im)
+    return {"width": im.width, "height": im.height, "boxes": sorted(dets, key=_box_area, reverse=True)}
+
+
 @app.post("/api/staff/ref", dependencies=[Depends(staff)])
-async def staff_add_ref(product_id: str = Form(...), file: UploadFile = File(...)):
-    """HR photographs ONE product; we crop it out automatically and keep it as a reference.
+async def staff_add_ref(product_id: str = Form(...), file: UploadFile = File(...),
+                        x0: float | None = Form(None), y0: float | None = Form(None),
+                        x1: float | None = Form(None), y1: float | None = Form(None)):
+    """Step 2 of an HR photo: crop the product HR confirmed and keep it as a reference.
 
     Staff page, "ถ่ายรูป" tab. Saves data/refs/<id>/hr_<time>_<rand>.jpg and adds it to the
     live gallery (usable for matching immediately).
-    Returns {ok, file, box (None if nothing was detected), auto_cropped}.
+
+    x0..y1 = the box HR picked in the /api/staff/ref/preview coordinates (all four, or none).
+    Without a box the biggest detected one is used; if nothing is detected the photo is refused
+    (422) — a whole uncropped photo with background would hurt matching.
+    Returns {ok, file, box, auto_cropped (True when no box was given)}.
     """
     _check_id(product_id)
     im = await _read_image(file)
-    dets = await run_in_threadpool(_detect_closeup, im)  # close-ups: the product may fill the frame
-    if dets:
-        # One product per photo: take the biggest box (smaller ones are labels/parts of it).
-        box = max(dets, key=lambda d: (d["box"][2] - d["box"][0]) * (d["box"][3] - d["box"][1]))["box"]
-        crop = _crop(im, box)
+    given = [x0, y0, x1, y1]
+    if any(v is not None for v in given):
+        if any(v is None or not math.isfinite(v) for v in given):
+            raise HTTPException(400, "box needs x0, y0, x1 and y1")
+        box = [min(max(x0, 0), im.width), min(max(y0, 0), im.height),
+               min(max(x1, 0), im.width), min(max(y1, 0), im.height)]
+        if box[2] - box[0] < 16 or box[3] - box[1] < 16:
+            raise HTTPException(400, "box too small")
     else:
-        box, crop = None, im  # detector found nothing: keep the whole photo
+        dets = await run_in_threadpool(_detect_closeup, im)  # close-ups: the product may fill the frame
+        if not dets:
+            raise HTTPException(422, "ไม่พบตัวสินค้าในรูป — ถ่ายใหม่ให้เห็นสินค้าชัดขึ้น")
+        box = max(dets, key=_box_area)["box"]  # one product per photo: smaller boxes are labels/parts
     name = f"hr_{time.strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}.jpg"
-    await run_in_threadpool(_add_reference, product_id, crop, name)
-    return {"ok": True, "file": name, "box": box, "auto_cropped": box is not None}
+    await run_in_threadpool(_add_reference, product_id, _crop(im, box), name)
+    return {"ok": True, "file": name, "box": box, "auto_cropped": not any(v is not None for v in given)}
 
 
 @app.get("/api/staff/refs/{pid}", dependencies=[Depends(staff)])
