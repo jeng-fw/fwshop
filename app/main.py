@@ -101,7 +101,9 @@ app = FastAPI(title="FWSHOP checkout", lifespan=lifespan)
 
 def _rebuild_gallery():
     """(Re)build the reference-photo gallery for every product in the catalog (hidden ones too)."""
-    state["gallery"] = Gallery.build(state["embedder"], valid_ids=set(state["catalog"]))
+    # Paths are passed explicitly: Gallery.build's own defaults are fixed at import time.
+    state["gallery"] = Gallery.build(state["embedder"], refs_dir=config.REFS_DIR,
+                                     cache=config.GALLERY_CACHE, valid_ids=set(state["catalog"]))
 
 
 def staff(request: Request):

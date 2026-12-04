@@ -49,6 +49,7 @@ def client(tmp_path, monkeypatch):
         d = tmp_path / name.lower()
         d.mkdir()
         monkeypatch.setattr(config, name, d)
+    monkeypatch.setattr(config, "GALLERY_CACHE", tmp_path / "gallery.npz")   # never touch the real cache
     monkeypatch.setattr(config, "LOG_FILE", tmp_path / "logs" / "c.jsonl")
     (tmp_path / "logs").mkdir()
     monkeypatch.setattr(config, "STAFF_PIN", "1234")
@@ -126,6 +127,16 @@ def test_staff_can_pick_the_thumbnail(client):
     client.patch("/api/staff/products/a01", headers=PIN, json={"thumb": ""})
     assert main.state["catalog"]["a01"].thumb == ""
     assert client.patch("/api/staff/products/a01", headers=PIN, json={"name": "Apple 2"}).json()["thumb"] == ""
+
+
+def test_rebuild_uses_the_configured_refs_and_cache(client):
+    """/api/rebuild embeds the configured refs folder and writes the configured cache (not the real data/ one)."""
+    d = config.REFS_DIR / "a01"
+    d.mkdir()
+    Image.new("RGB", (80, 80), (255, 0, 0)).save(d / "site.jpg")
+    assert client.post("/api/rebuild", headers=PIN).json() == {"products_with_refs": 1}
+    assert config.GALLERY_CACHE.exists() and config.GALLERY_CACHE.parent == config.REFS_DIR.parent
+    assert set(main.state["gallery"].labels) == {"a01"}
 
 
 def test_uploaded_product_picture_becomes_site_photo_and_thumbnail(client):
